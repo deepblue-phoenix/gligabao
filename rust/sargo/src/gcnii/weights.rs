@@ -8,6 +8,9 @@
 //!
 //! A model with a link head (`GcniiStar::link`) has the magic `GCNL` instead, and `hidden + 1` more f32 after the parameters (the head
 //! weights, then its bias): the rest of the file is the same, so a `GCN*` file is still what deepblue writes and reads.
+//!
+//! A GATII* model (attention) has the magic `GAT*` (`GATL` with a link head): the same layout, and its parameters include the attention vectors
+//! (`GcniiStar::params`, at the end), so the file is `depth * 2 * hidden` f32 longer than the GCNII* one.
 
 use super::features::TypeVocab;
 use super::math::Rng;
@@ -21,6 +24,10 @@ pub const MAGIC: [u8; 4] = *b"GCN*";
 /// The magic of a file that also holds a link head.
 pub const MAGIC_LINK: [u8; 4] = *b"GCNL";
 
+/// GATII* (attention) models: the same file with the attention vectors after the parameters; `GATL` also holds a link head.
+pub const MAGIC_ATT: [u8; 4] = *b"GAT*";
+pub const MAGIC_ATT_LINK: [u8; 4] = *b"GATL";
+
 const HEADER_BYTES: usize = 20;
 
 /// The file contents of the model.
@@ -29,6 +36,7 @@ pub fn encode(m: &GcniiStar) -> Vec<u8> {
         classes,
         hidden,
         depth,
+        ..
     } = m.cfg;
     let header = [m.vocab.width(), classes, hidden, depth, m.vocab.types().len()]
         .into_iter()
@@ -45,7 +53,12 @@ pub fn encode(m: &GcniiStar) -> Vec<u8> {
         .chain(m.link.iter())
         .flatten()
         .flat_map(|w| w.to_le_bytes());
-    let magic = if m.link.is_some() { MAGIC_LINK } else { MAGIC };
+    let magic = match (m.cfg.attention, m.link.is_some()) {
+        (false, false) => MAGIC,
+        (false, true) => MAGIC_LINK,
+        (true, false) => MAGIC_ATT,
+        (true, true) => MAGIC_ATT_LINK,
+    };
     magic
         .into_iter()
         .chain(header)
@@ -68,10 +81,11 @@ pub fn load(path: &Path) -> Result<GcniiStar, String> {
 
 /// Parses the contents of a weights file; the model size and the type vocabulary come from its header.
 pub fn decode(bytes: &[u8]) -> Result<GcniiStar, String> {
-    if bytes.len() < HEADER_BYTES + 4 || (bytes[..4] != MAGIC && bytes[..4] != MAGIC_LINK) {
-        return Err("not a GCNII* weights file (magic GCN* or GCNL)".to_string());
+    let known = [MAGIC, MAGIC_LINK, MAGIC_ATT, MAGIC_ATT_LINK];
+    if bytes.len() < HEADER_BYTES + 4 || !known.iter().any(|m| bytes[..4] == *m) {
+        return Err("not a GCNII*/GATII* weights file (magic GCN*, GCNL, GAT* or GATL)".to_string());
     }
-    let has_link = bytes[..4] == MAGIC_LINK;
+    let has_link = bytes[..4] == MAGIC_LINK || bytes[..4] == MAGIC_ATT_LINK;
     let u32_at = |off: usize| -> Result<usize, String> {
         bytes
             .get(off..off + 4)
@@ -82,6 +96,7 @@ pub fn decode(bytes: &[u8]) -> Result<GcniiStar, String> {
         classes: u32_at(8)?,
         hidden: u32_at(12)?,
         depth: u32_at(16)?,
+        attention: bytes[..4] == MAGIC_ATT || bytes[..4] == MAGIC_ATT_LINK,
     };
     if cfg.classes < 1 || cfg.hidden < 1 || cfg.depth < 1 {
         return Err(format!("bad header {cfg:?}"));

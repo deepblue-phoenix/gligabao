@@ -1,6 +1,7 @@
 //! GCNII*: a graph classifier (the untied variant of GCNII), trained and run on the CPU. Ported from the
 //! deepblue engine (baby_thinker); only the GCNII* model type is here, the weights files are compatible.
 //!
+//!   attention.rs graph attention (GATII*: the attention variant of the model, `--attention`)
 //!   model.rs     the model: forward, backward, SGD step (immutable, pure functions)
 //!   graph.rs     the graph, its normalized adjacency, the JSON graph document
 //!   features.rs  graph -> initial matrix X, node type vocabulary
@@ -20,6 +21,7 @@
 //! `POST /v1/gcnii/train` and `POST /v1/gcnii/train/status` (see `router.rs`; `[gcnii] weights` for one global model,
 //! `[gcnii] models_dir` for the models of users).
 
+pub mod attention;
 pub mod cli;
 pub mod dataset;
 pub mod embed;

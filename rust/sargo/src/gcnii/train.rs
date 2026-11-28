@@ -70,6 +70,8 @@ pub struct TrainOptions {
     pub batch: usize,
     pub hidden: usize,
     pub depth: usize,
+    /// GATII*: graph attention instead of the fixed propagation (`--attention`).
+    pub attention: bool,
     pub seed: u64,
     /// `--grad-stats K`: one `@grad` line per K steps (None = off, nothing is computed).
     pub grad_stats: Option<usize>,
@@ -222,6 +224,7 @@ pub fn train_with(
         classes: classes.len(),
         hidden: opts.hidden,
         depth: opts.depth,
+        attention: opts.attention,
     };
     let model = GcniiStar::new(cfg, vocab.clone(), &mut rng);
     println!("training on CPU (Rust): {}", model.describe());
@@ -333,6 +336,29 @@ mod tests {
     }
 
     #[test]
+    fn attention_model_learns_and_roundtrips_through_a_weights_file() {
+        let (data, classes) = samples();
+        let opts = TrainOptions {
+            epochs: 200,
+            lr: 0.05,
+            batch: 4,
+            hidden: 8,
+            depth: 3,
+            attention: true,
+            seed: 7,
+            grad_stats: None,
+            grad_map: None,
+        };
+        let model = train(&data, &classes, &opts);
+        assert!(model.cfg.attention);
+        let (acc, _) = evaluate(&model, &data).unwrap();
+        assert!(acc > 0.9, "accuracy {acc}");
+        let back = super::super::weights::decode(&super::super::weights::encode(&model)).unwrap();
+        assert!(back.cfg.attention);
+        assert_eq!(back.params, model.params);
+    }
+
+    #[test]
     fn learns_a_toy_problem() {
         let (data, classes) = samples();
         let opts = TrainOptions {
@@ -341,6 +367,7 @@ mod tests {
             batch: 4,
             hidden: 8,
             depth: 3,
+            attention: false,
             seed: 7,
             grad_stats: Some(2),
             grad_map: Some(3),

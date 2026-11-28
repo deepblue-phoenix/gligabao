@@ -49,6 +49,8 @@ pub struct LinkOptions {
     /// Size of a new model (ignored with `init`).
     pub hidden: usize,
     pub depth: usize,
+    /// GATII* attention for a new model (ignored with `init`).
+    pub attention: bool,
     pub seed: u64,
     /// The fraction of the edges of a graph taken out as positive pairs, each epoch.
     pub holdout: f32,
@@ -217,6 +219,7 @@ pub fn train_link(
                 classes: classes.len(),
                 hidden: opts.hidden,
                 depth: opts.depth,
+                attention: opts.attention,
             };
             GcniiStar::new(cfg, vocab, &mut rng)
         }
@@ -319,6 +322,7 @@ mod tests {
             batch: 2,
             hidden: 6,
             depth: 3,
+            attention: false,
             seed: 4,
             holdout: 0.3,
             encoder,

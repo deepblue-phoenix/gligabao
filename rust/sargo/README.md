@@ -21,7 +21,7 @@ cargo test
 sargo also holds GCNII* (the untied GCNII variant), ported from the deepblue engine of baby_thinker (`src/gcnii/`), with training and inference on the CPU.
 
 ```sh
-sargo gcnii train DIR --save w.bin [--epochs 30] [--lr 0.01] [--batch 4] [--hidden 16] [--depth 16] [--seed N]
+sargo gcnii train DIR --save w.bin [--epochs 30] [--lr 0.01] [--batch 4] [--hidden 16] [--depth 16] [--attention] [--seed N]
 sargo gcnii eval DIR --load w.bin
 sargo gcnii infer graph.json --load w.bin [--classes a,b]
 sargo gcnii embed DIR|graph.json --load w.bin --out e.jsonl [--normalize]
@@ -29,6 +29,8 @@ sargo gcnii embed DIR|graph.json --load w.bin --out e.jsonl [--normalize]
 ```
 
 `--grad-stats` / `--grad-map` print the gradient histograms and the per-element gradient map as `@grad` / `@gradmap` lines (format at the top of `src/gcnii/metrics.rs`). `embed` writes JSON lines `{"path", "class"?, "names"?, "embedding"}`.
+
+`--attention` trains the GATII* variant: GCNII* with the fixed propagation matrix replaced by learned graph attention (one GAT head per layer, `src/gcnii/attention.rs`); weights files of such models start with `GAT*` (`GATL` with a link head), and the other commands detect it from the file. `POST /v1/gcnii/train` takes `"attention": true`. Same for `train-link` (new models).
 
 DIR holds graph documents `{"n": N, "edges": [[a,b],...], "nodes": [{"name", "type"}, ...], "class": "..."}` as `.json` files or `.jsonl` lines (a `.json` without `class` takes its parent dir name). The weights file stores the size and node types and is compatible with the `gcnii_star` files of deepblue. To serve it, set `[gcnii] weights = "w.bin"` (and optionally `classes`) in `config.toml`, then `POST /v1/gcnii/infer` with `{"graph": {"n": 4, "edges": [[0,1],[1,2]]}}` answers `{"class", "index", "logits", "probabilities", "nodes", "edges"}`; `POST /v1/gcnii/embed` with `{"graph": {...}, "normalize": true}` answers `{"embedding", "dim"}`. `POST /v1/gcnii/link` is link prediction: `{"graph": {...}, "node": {"name"?, "type"?, "neighbors"?: [idx]}, "top_k"?}` adds the new node to the graph, and answers `{"node", "nodes", "scores": [{"node", "name"?, "score", "connected"}]}`, the cosine (0..1) of the new node's embedding with each existing node, best first. It uses the trained model as is (no extra training); a node with no `neighbors` is scored from its `type` alone. CLI: `sargo gcnii link GRAPH.json --load w.bin --type T --neighbors 0,3 --top-k 5 [--method cosine|head]`. A second way to score is a trained link head (`method` `head`, the default when the model has one): `sargo gcnii train-link DIR --save out.w [--init cls.w] [--encoder frozen|train] [--class-weight X]` trains it (or `POST /v1/gcnii/train` with `"task": "link"`), and `sargo gcnii eval-link DIR --load w.bin` / `POST /v1/gcnii/link/eval` tests both methods on nodes held out of the graphs. See `docs/gcnii-link.md`.
 

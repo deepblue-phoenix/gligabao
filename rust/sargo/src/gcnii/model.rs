@@ -13,9 +13,13 @@
 //! Layout: [features][nodes], row-major. The model is immutable: `example_grads` returns the gradients of one
 //! example and `sgd_step` returns the updated model (see `train.rs`).
 //!
+//! GATII* (`cfg.attention`): P̃ is replaced by attention weights, A_l = (1-α) Att_l(H_{l-1}) H_{l-1} (`attention.rs`, one head, its
+//! vector a_l = [a_src, a_dst] is a parameter of layer l). Everything else is the same.
+//!
 //! Parameter tensors, in this order (the order of the weights file, `weights.rs`): w0, b0, W1 of layers 1..depth,
-//! W2 of layers 1..depth, wo, bo.
+//! W2 of layers 1..depth, wo, bo, and only for GATII* the attention vectors of layers 1..depth.
 
+use super::attention;
 use super::features::TypeVocab;
 use super::graph::Graph;
 use super::math::{argmax, matmul, matmul_nt, matmul_tn, softmax_ce, Rng};
@@ -28,6 +32,9 @@ pub const LINK_INIT_SCALE: f32 = 6.0;
 
 pub const DEFAULT_HIDDEN: usize = 16;
 pub const DEFAULT_DEPTH: usize = 16;
+
+/// Initial scale of the attention vectors: small, so the attention starts close to a plain mean over the neighbourhood.
+const ATT_INIT_STD: f32 = 0.1;
 
 const W0: usize = 0;
 const B0: usize = 1;
@@ -42,6 +49,8 @@ pub struct ModelConfig {
     pub hidden: usize,
     /// Number of graph layers (message passing steps).
     pub depth: usize,
+    /// GATII*: learned graph attention (`attention.rs`) instead of the fixed P̃ in every layer.
+    pub attention: bool,
 }
 
 /// β_l = ln(λ / l + 1), the identity-mapping strength of layer l (decays with depth).
@@ -60,6 +69,8 @@ pub struct Cache {
     pub h: Vec<Vec<f32>>,
     /// a[l-1] = A of layer l (B = α H0 is recomputed from h[0]).
     pub a: Vec<Vec<f32>>,
+    /// GATII*: the attention weights of layer l (`att[l-1]`), flat in the order of `Graph::rows`. Empty without attention.
+    pub att: Vec<Vec<f32>>,
     /// Graph embedding: the mean over the nodes of H_depth, [hidden].
     pub pooled: Vec<f32>,
     /// Empty after `encode`.
@@ -105,6 +116,7 @@ impl GcniiStar {
             classes,
             hidden,
             depth,
+            attention,
         } = cfg;
         let in_features = vocab.width();
         let mut init = |len: usize, std: f32| -> Vec<f32> {
@@ -120,7 +132,11 @@ impl GcniiStar {
             .chain(convs)
             .chain(std::iter::once(wo))
             .chain(std::iter::once(vec![0.0; classes]))
+            .collect::<Vec<Vec<f32>>>();
+        let attn: Vec<Vec<f32>> = (0..if attention { depth } else { 0 })
+            .map(|_| init(2 * hidden, ATT_INIT_STD))
             .collect();
+        let params = params.into_iter().chain(attn).collect();
         GcniiStar {
             cfg,
             vocab,
@@ -172,6 +188,11 @@ impl GcniiStar {
         self.wo() + 1
     }
 
+    /// Index of the attention vector of layer `l` (1-based); only for models with attention.
+    fn att(&self, l: usize) -> usize {
+        self.bo() + l
+    }
+
     /// Number of raw features per node, the rows of X.
     pub fn in_features(&self) -> usize {
         self.vocab.width()
@@ -185,6 +206,7 @@ impl GcniiStar {
             .into_iter()
             .chain(layers)
             .chain(["out.Wo".to_string(), "out.bo".to_string()])
+            .chain((1..=if self.cfg.attention { depth } else { 0 }).map(|l| format!("L{l:02}.att")))
             .collect()
     }
 
@@ -194,11 +216,13 @@ impl GcniiStar {
             classes,
             hidden,
             depth,
+            attention,
         } = self.cfg;
         [(hidden, self.in_features()), (hidden, 1)]
             .into_iter()
             .chain((0..2 * depth).map(|_| (hidden, hidden)))
             .chain([(classes, hidden), (classes, 1)])
+            .chain((0..if attention { depth } else { 0 }).map(|_| (2 * hidden, 1)))
             .collect()
     }
 
@@ -212,8 +236,10 @@ impl GcniiStar {
     /// One line for the training log.
     pub fn describe(&self) -> String {
         format!(
-            "{} GCNII* layers (untied weights), hidden {}, alpha {ALPHA}, lambda {LAMBDA}",
-            self.cfg.depth, self.cfg.hidden
+            "{} {} layers (untied weights), hidden {}, alpha {ALPHA}, lambda {LAMBDA}",
+            self.cfg.depth,
+            if self.cfg.attention { "GATII*" } else { "GCNII*" },
+            self.cfg.hidden
         )
     }
 
@@ -263,11 +289,12 @@ impl GcniiStar {
     pub fn encode(&self, g: &Graph, x: &[f32]) -> Cache {
         let ModelConfig { hidden, depth, .. } = self.cfg;
         let n = g.n;
-        let (h, a) = (1..=depth).fold((vec![self.h0(x, n)], Vec::new()), |(mut h, mut a), l| {
-            let (out, neighbors) = self.layer(g, &h[0], &h[l - 1], l);
+        let (h, a, att) = (1..=depth).fold((vec![self.h0(x, n)], Vec::new(), Vec::new()), |(mut h, mut a, mut att), l| {
+            let (out, neighbors, alpha) = self.layer(g, &h[0], &h[l - 1], l);
             h.push(out);
             a.push(neighbors);
-            (h, a)
+            att.extend(alpha); // one entry per layer, none without attention
+            (h, a, att)
         });
         let pooled = (0..hidden)
             .map(|f| h[depth][f * n..(f + 1) * n].iter().sum::<f32>() / n as f32)
@@ -275,18 +302,25 @@ impl GcniiStar {
         Cache {
             h,
             a,
+            att,
             pooled,
             logits: Vec::new(),
         }
     }
 
-    /// One layer: returns (H_l, A_l) from H0 and H_{l-1}.
-    fn layer(&self, g: &Graph, h0: &[f32], prev: &[f32], l: usize) -> (Vec<f32>, Vec<f32>) {
+    /// One layer: returns (H_l, A_l, the attention weights if any) from H0 and H_{l-1}.
+    fn layer(&self, g: &Graph, h0: &[f32], prev: &[f32], l: usize) -> (Vec<f32>, Vec<f32>, Option<Vec<f32>>) {
         let ModelConfig { hidden, depth, .. } = self.cfg;
         let n = g.n;
         let b = beta(l);
         // PROPAGATE + SCALE: A = (1 - α) P̃ H^(l-1)
-        let a: Vec<f32> = g.spmm(prev, hidden).iter().map(|v| v * (1.0 - ALPHA)).collect();
+        let (propagated, alpha) = if self.cfg.attention {
+            let (out, alpha) = attention::forward(g, prev, &self.params[self.att(l)], hidden);
+            (out, Some(alpha))
+        } else {
+            (g.spmm(prev, hidden), None)
+        };
+        let a: Vec<f32> = propagated.iter().map(|v| v * (1.0 - ALPHA)).collect();
         // INITIAL RESIDUAL: B = α H^(0), kept separate from A
         let bres: Vec<f32> = h0.iter().map(|v| ALPHA * v).collect();
         // TRANSFORM: untied weights, W1 for the neighbors A and W2 for the residual B
@@ -296,7 +330,7 @@ impl GcniiStar {
         let out = (0..a.len())
             .map(|i| ((1.0 - b) * (a[i] + bres[i]) + b * (w1a[i] + w2b[i])).max(0.0))
             .collect();
-        (out, a)
+        (out, a, alpha)
     }
 
     //------------------------------------------------------------------------------------------------------------
@@ -400,7 +434,14 @@ impl GcniiStar {
                 }
                 let dh0 = dh0.iter().zip(&db).map(|(s, d)| s + ALPHA * d).collect();
                 // CHAIN PATH: dH^(l-1) = (1-α) P̃ dA
-                let next = g.spmm(&da, hidden).iter().map(|v| v * (1.0 - ALPHA)).collect();
+                let next = if self.cfg.attention {
+                    let datt: Vec<f32> = da.iter().map(|v| v * (1.0 - ALPHA)).collect();
+                    let (dprev, dvec) = attention::backward(g, &c.h[l - 1], &self.params[self.att(l)], &c.att[l - 1], &datt, hidden);
+                    grads[self.att(l)] = dvec;
+                    dprev
+                } else {
+                    g.spmm(&da, hidden).iter().map(|v| v * (1.0 - ALPHA)).collect()
+                };
                 (next, dh0)
             });
 
@@ -439,10 +480,15 @@ pub mod tests {
     use super::*;
 
     pub fn setup() -> (GcniiStar, Graph, Vec<f32>) {
+        setup_with(false)
+    }
+
+    pub fn setup_with(attention: bool) -> (GcniiStar, Graph, Vec<f32>) {
         let cfg = ModelConfig {
             classes: 3,
             hidden: 5,
             depth: 3,
+            attention,
         };
         let vocab = TypeVocab::new(vec!["a".into(), "b".into()]);
         let m = GcniiStar::new(cfg, vocab, &mut Rng::new(3));
@@ -460,14 +506,33 @@ pub mod tests {
     fn gradients_match_finite_differences() {
         let (m, g, x) = setup();
         assert_eq!(m.params.len(), 2 + 2 * m.cfg.depth + 2);
-        let grads = m.example_grads(&g, &x, 1, 1, false).grads;
+        check_gradients(&m, &g, &x);
+    }
+
+    #[test]
+    fn attention_gradients_match_finite_differences() {
+        let (mut m, g, x) = setup_with(true);
+        assert_eq!(m.params.len(), 2 + 2 * m.cfg.depth + 2 + m.cfg.depth);
+        assert_eq!(m.param_names().len(), m.params.len());
+        // a larger attention vector, so the attention is far from uniform and its gradient matters
+        let first = m.att(1);
+        m.params[first..].iter_mut().flatten().enumerate().for_each(|(i, v)| *v = ((i % 7) as f32 - 3.0) * 0.4);
+        check_gradients(&m, &g, &x);
+        let att = m.forward(&g, &x).att;
+        let rows: usize = g.rows.iter().map(|r| r.len()).sum();
+        assert_eq!(att.len(), m.cfg.depth);
+        assert!(att.iter().all(|a| a.len() == rows));
+    }
+
+    fn check_gradients(m: &GcniiStar, g: &Graph, x: &[f32]) {
+        let grads = m.example_grads(g, x, 1, 1, false).grads;
         let eps = 1e-3;
         for t in 0..m.params.len() {
             for i in (0..m.params[t].len()).step_by(3) {
                 let bumped = |delta: f32| {
                     let mut m2 = m.clone();
                     m2.params[t][i] += delta;
-                    loss(&m2, &g, &x)
+                    loss(&m2, g, x)
                 };
                 let num = (bumped(eps) - bumped(-eps)) / (2.0 * eps);
                 assert!(

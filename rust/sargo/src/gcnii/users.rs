@@ -77,7 +77,7 @@ fn dir_name(user_id: &str) -> String {
     user_id.bytes().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Training options of a request body: every key is optional (`epochs`, `lr`, `batch`, `hidden`, `depth`, `seed`).
+/// Training options of a request body: every key is optional (`epochs`, `lr`, `batch`, `hidden`, `depth`, `attention`, `seed`).
 pub fn options_from_value(doc: &Value) -> Result<TrainOptions, UserError> {
     let num = |key: &str| -> Result<Option<&Value>, UserError> { Ok(doc.get(key).filter(|v| !v.is_null())) };
     let uint = |key: &str, default: u64, min: u64| -> Result<u64, UserError> {
@@ -98,6 +98,10 @@ pub fn options_from_value(doc: &Value) -> Result<TrainOptions, UserError> {
         batch: uint("batch", 4, 1)? as usize,
         hidden: uint("hidden", DEFAULT_HIDDEN as u64, 1)? as usize,
         depth: uint("depth", DEFAULT_DEPTH as u64, 1)? as usize,
+        attention: match doc.get("attention").filter(|v| !v.is_null()) {
+            None => false,
+            Some(v) => v.as_bool().ok_or((400, "attention must be true or false".to_string()))?,
+        },
         seed: uint("seed", now_unix(), 0)?,
         grad_stats: None,
         grad_map: None,
@@ -206,6 +210,7 @@ pub fn link_options_from_value(doc: &Value) -> Result<(LinkOptions, bool), UserE
             batch: base.batch,
             hidden: base.hidden,
             depth: base.depth,
+            attention: base.attention,
             seed: base.seed,
             holdout: holdout as f32,
             encoder,

@@ -1,14 +1,14 @@
 //! The `sargo gcnii ...` command line (called from `main.rs` when the first argument is `gcnii`):
 //!
 //!   sargo gcnii train DIR --save FILE [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N]
-//!                     [--hidden N=16] [--depth N=16] [--num-classes N]
+//!                     [--hidden N=16] [--depth N=16] [--attention] [--num-classes N]
 //!   sargo gcnii eval  DIR --load FILE
 //!   sargo gcnii infer GRAPH.json|- --load FILE [--classes a,b,c]
 //!   sargo gcnii embed DIR|GRAPH.json|- --load FILE --out FILE [--normalize]
 //!   sargo gcnii link  GRAPH.json|- --load FILE [--type T] [--name N] [--neighbors 0,3] [--top-k K]
 //!
 //!   sargo gcnii train-link DIR --save FILE [--init FILE] [--encoder frozen|train] [--class-weight X=0] [--holdout X=0.2]
-//!                          [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16]
+//!                          [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16] [--attention]
 //!   sargo gcnii eval-link DIR --load FILE [--nodes N=5] [--reveal X=0.5] [--seed N]
 //!
 //! `train-link` trains the link-prediction head (`link_train.rs`), next to the classification training: from a model trained with `train`
@@ -42,12 +42,12 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "usage: sargo gcnii train DIR --save FILE [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16] [--num-classes N]
+pub const USAGE: &str = "usage: sargo gcnii train DIR --save FILE [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16] [--attention] [--num-classes N]
        sargo gcnii eval DIR --load FILE
        sargo gcnii infer GRAPH.json|- --load FILE [--classes a,b,c]
        sargo gcnii embed DIR|GRAPH.json|- --load FILE --out FILE [--normalize]
        sargo gcnii link GRAPH.json|- --load FILE [--type T] [--name N] [--neighbors 0,3] [--top-k K] [--method cosine|head]
-       sargo gcnii train-link DIR --save FILE [--init FILE] [--encoder frozen|train] [--class-weight X=0] [--holdout X=0.2] [--epochs N] [--lr X] [--batch N] [--seed N] [--hidden N] [--depth N]
+       sargo gcnii train-link DIR --save FILE [--init FILE] [--encoder frozen|train] [--class-weight X=0] [--holdout X=0.2] [--epochs N] [--lr X] [--batch N] [--seed N] [--hidden N] [--depth N] [--attention]
        sargo gcnii eval-link DIR --load FILE [--nodes N=5] [--reveal X=0.5] [--seed N]
        (train also: [--grad-stats K] [--grad-map K] [--export-embeddings FILE] [--normalize])";
 
@@ -69,8 +69,8 @@ fn parse_args(args: &[String]) -> Result<(Vec<String>, HashMap<String, String>),
     let mut it = args.iter().peekable();
     while let Some(arg) = it.next() {
         match arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')).filter(|k| !k.is_empty()) {
-            Some("normalize") => {
-                flags.insert("normalize".to_string(), "true".to_string());
+            Some(switch @ ("normalize" | "attention")) => {
+                flags.insert(switch.to_string(), "true".to_string());
             }
             Some(key) => {
                 let value = it.next().ok_or(format!("flag {arg} needs a value"))?;
@@ -99,7 +99,7 @@ fn flag_opt(flags: &HashMap<String, String>, key: &str) -> Result<Option<usize>,
     })
 }
 
-/// `--normalize` is a switch without a value.
+/// `--normalize` and `--attention` are switches without a value.
 fn flag_switch(flags: &HashMap<String, String>, key: &str) -> bool {
     flags.get(key).is_some_and(|v| v != "false" && v != "0")
 }
@@ -139,6 +139,7 @@ fn cmd_train(dir: &str, save: &Path, flags: &HashMap<String, String>) -> Result<
         batch: flag_num::<usize>(flags, "batch", 4)?.max(1),
         hidden: flag_num(flags, "hidden", DEFAULT_HIDDEN)?,
         depth: flag_num(flags, "depth", DEFAULT_DEPTH)?,
+        attention: flag_switch(flags, "attention"),
         seed,
         grad_stats: flag_opt(flags, "grad-stats")?,
         grad_map: flag_opt(flags, "grad-map")?,
@@ -265,6 +266,7 @@ fn cmd_train_link(dir: &str, save: &Path, flags: &HashMap<String, String>) -> Re
         batch: flag_num::<usize>(flags, "batch", 4)?.max(1),
         hidden: flag_num(flags, "hidden", DEFAULT_HIDDEN)?,
         depth: flag_num(flags, "depth", DEFAULT_DEPTH)?,
+        attention: flag_switch(flags, "attention"),
         seed: flag_num(flags, "seed", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1))?,
         holdout: flag_num(flags, "holdout", 0.2)?,
         encoder,
