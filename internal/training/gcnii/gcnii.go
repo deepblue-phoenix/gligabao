@@ -71,6 +71,7 @@ type Params struct {
 	Batch              int      `json:"batch"`
 	Hidden             int      `json:"hidden"`
 	Depth              int      `json:"depth"`
+	Attention          bool     `json:"attention"`
 	Seed               *uint64  `json:"seed"`
 	// Task is "classify" (the default) or "link"; Holdout, Encoder, ClassWeight and Init are those of sargo.GCNIITrainRequest (link only).
 	Task        string  `json:"task"`
@@ -237,7 +238,9 @@ func (b *Backend) build(ctx context.Context,
 		Batch:  p.Batch,
 		Hidden: p.Hidden,
 		Depth:  p.Depth,
-		Seed:   p.Seed,
+
+		Attention: p.Attention,
+		Seed:      p.Seed,
 
 		Task:        p.Task,
 		Holdout:     p.Holdout,
@@ -252,7 +255,9 @@ func (b *Backend) build(ctx context.Context,
 		Batch:  p.Batch,
 		Hidden: p.Hidden,
 		Depth:  p.Depth,
-		Seed:   p.Seed,
+
+		Attention: p.Attention,
+		Seed:      p.Seed,
 
 		Task:        p.Task,
 		Holdout:     p.Holdout,

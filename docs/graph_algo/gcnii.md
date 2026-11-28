@@ -70,3 +70,5 @@ Sargo trains and serves the model of a user from a local directory (`sargo_gcnii
 - `internal/training/gcnii`: the **training backend** of GCNII* (`training.Backend`): the same pipeline, handlers (`internal/api/training`, `POST /v1/gb/training/jobs`), run rows, events and feed as the LoRA jobs, with sargo instead of the ML sidecar (it polls sargo's status and turns it into events). `internal/api/model`: the handlers of `/infer` and `/embed`; mounted by `api.WithGCNII` (`server.Options.GCNII`, set in `gligabao.go` from the sargo client).
 - The models are saved in `sargo_gcnii_dir` (config; default a `gcnii_models` directory in the working directory), one subdirectory per user: sargo's working copy.
 - `internal/modeltrain/weights.go`: the weights store (`Weights`: `Save`, `Restore`, `NewModel`); `internal/training/gcnii` (`lease.go`: claim, beat, model record, reap, sync); `internal/training/db/db_model_train_job.go`: the table `gb_model_train_jobs`; the row is `internal/training/db/model.TrainedModel`.
+
+For the attention variant of the model (GATII*, `--attention`) see [gatii.md](gatii.md).

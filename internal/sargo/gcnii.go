@@ -36,7 +36,10 @@ type GCNIITrainRequest struct {
 	Batch      int          `json:"batch,omitempty"`
 	Hidden     int          `json:"hidden,omitempty"`
 	Depth      int          `json:"depth,omitempty"`
-	Seed       *uint64      `json:"seed,omitempty"`
+	// Attention trains the GATII* variant (learned graph attention instead of the fixed propagation, see docs/graph_algo/gatii.md) for a new
+	// model; a link training that starts from the user's model keeps the model's own kind.
+	Attention bool    `json:"attention,omitempty"`
+	Seed      *uint64 `json:"seed,omitempty"`
 	// Task is GCNIITaskClassify (the default) or GCNIITaskLink: the link-prediction head is trained instead (see the fields below, and
 	// docs/gcnii-link.md). The graphs of a link training need no class (unless ClassWeight > 0).
 	Task string `json:"task,omitempty"`

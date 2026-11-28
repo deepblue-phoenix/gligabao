@@ -277,3 +277,35 @@ func TestBackendsOf(t *testing.T) {
 }
 
 func ptr(v float64) *float64 { return &v }
+
+// "attention": true in the params of a job (GATII*) reaches sargo, and a job without it leaves it off.
+func TestAttentionReachesSargo(t *testing.T) {
+	graphs := `"graphs":[{"n":2,"edges":[[0,1]],"class":"a"},{"n":2,"edges":[],"class":"b"}]`
+	for _, tc := range []struct {
+		name   string
+		params string
+		want   bool
+	}{
+		{"plain", `{"model_type":"gcnii",` + graphs + `}`, false},
+		{"attention", `{"model_type":"gcnii","attention":true,` + graphs + `}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &fakeSargo{}
+			db, backends, mon := setup(t, svc)
+			if _, err := training.StartJob(context.Background(),
+				db.DB,
+				backends,
+				mon,
+				training.StartJobRequest{
+					UserID:    "alice",
+					ModelType: "gcnii",
+					Params:    json.RawMessage(tc.params),
+				}); err != nil {
+				t.Fatal(err)
+			}
+			if len(svc.trained) != 1 || svc.trained[0].Attention != tc.want {
+				t.Fatalf("sargo got %+v, want attention %v", svc.trained, tc.want)
+			}
+		})
+	}
+}

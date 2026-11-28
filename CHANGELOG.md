@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.260.0] - 2026-11-28
+
+### Added
+
+- **GATII\* (graph attention) for the graph classifier.** The GCNII\* model of sargo can be trained with learned graph attention (one GAT head per layer) instead of the fixed propagation: `--attention` on `sargo gcnii train` and `train-link`, `"attention": true` in `POST /v1/gcnii/train`, and in the params of a `gcnii` job of `POST /v1/gb/training/jobs`. It is forwarded to sargo and kept in the run's meta and history. Weights files of such models start with `GAT*` (`GATL` with a link head); `GCN*` files load as before and the other commands detect the kind from the file. See `docs/graph_algo/gatii.md`.
+
 ## [0.259.0] - 2026-12-04
 
 ### Added
