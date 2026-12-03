@@ -72,3 +72,4 @@ Sargo trains and serves the model of a user from a local directory (`sargo_gcnii
 - `internal/modeltrain/weights.go`: the weights store (`Weights`: `Save`, `Restore`, `NewModel`); `internal/training/gcnii` (`lease.go`: claim, beat, model record, reap, sync); `internal/training/db/db_model_train_job.go`: the table `gb_model_train_jobs`; the row is `internal/training/db/model.TrainedModel`.
 
 For the attention variant of the model (GATII*, `--attention`) see [gatii.md](gatii.md).
+The maths of both runs in the `gcnii-core` crate, which needs no OS and no allocator: see [gcnii-core.md](gcnii-core.md).

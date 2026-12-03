@@ -36,13 +36,17 @@ impl Graph {
                     .collect()
             })
             .collect();
-        let rows = nbrs
-            .iter()
-            .map(|set| {
-                set.iter()
-                    .map(|&j| (j, 1.0 / ((set.len() * nbrs[j].len()) as f32).sqrt()))
-                    .collect()
-            })
+        let col: Vec<u32> = nbrs.iter().flatten().map(|&j| j as u32).collect();
+        let row_ptr: Vec<u32> = std::iter::once(0)
+            .chain(nbrs.iter().scan(0u32, |end, set| {
+                *end += set.len() as u32;
+                Some(*end)
+            }))
+            .collect();
+        let mut val = vec![0.0f32; col.len()];
+        gcnii_core::normalize(&row_ptr, &col, &mut val);
+        let rows = (0..n)
+            .map(|i| (row_ptr[i] as usize..row_ptr[i + 1] as usize).map(|e| (col[e] as usize, val[e])).collect())
             .collect();
         Ok(Graph {
             n,
@@ -59,18 +63,6 @@ impl Graph {
             .iter()
             .enumerate()
             .flat_map(|(i, row)| row.iter().filter(move |&&(j, _)| j > i).map(move |&(j, _)| (i, j)))
-            .collect()
-    }
-
-    /// out = Â · h for h, out of shape [f][n] (row-major). Â is symmetric, so this is also Âᵀ · h.
-    pub fn spmm(&self, h: &[f32], f: usize) -> Vec<f32> {
-        let n = self.n;
-        (0..f)
-            .flat_map(|k| {
-                self.rows
-                    .iter()
-                    .map(move |row| row.iter().map(|&(j, v)| v * h[k * n + j]).sum())
-            })
             .collect()
     }
 

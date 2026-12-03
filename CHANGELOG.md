@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.260.1] - 2026-12-03
+
+### Changed
+
+- **The GCNII\* / GATII\* maths is now its own crate, `gcnii-core`** (`rust/sargo/gcnii-core`, a cargo workspace member of sargo). It is `no_std`, never allocates, and works on buffers given by the caller (Rust or C), so the model can be embedded in environments with no OS. Sargo uses it for all the model computation, in inference and in training: layers, loss, gradients, input features, initial weights, SGD, graph normalization and the link head. Behaviour is unchanged (same outputs and gradients as before, to float rounding); the weights files are unchanged. See `docs/graph_algo/gcnii-core.md` and the embedders guide `docs/graph_algo/gcnii-core-embedding.md`.
+- Sargo: `src/gcnii/attention.rs` moved into the crate; `Dockerfile.builder` copies the crate manifest for `cargo fetch`.
+
 ## [0.260.0] - 2026-11-28
 
 ### Added

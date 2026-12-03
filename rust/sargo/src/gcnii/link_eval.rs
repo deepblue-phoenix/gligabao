@@ -13,7 +13,7 @@
 use super::dataset::Sample;
 use super::graph::Graph;
 use super::link::{score_all, Method, NewNode};
-use super::math::Rng;
+use super::math::{Permute, Rng};
 use super::model::GcniiStar;
 use serde_json::{json, Value};
 

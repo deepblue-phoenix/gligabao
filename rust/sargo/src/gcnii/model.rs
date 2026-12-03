@@ -13,32 +13,25 @@
 //! Layout: [features][nodes], row-major. The model is immutable: `example_grads` returns the gradients of one
 //! example and `sgd_step` returns the updated model (see `train.rs`).
 //!
-//! GATII* (`cfg.attention`): P̃ is replaced by attention weights, A_l = (1-α) Att_l(H_{l-1}) H_{l-1} (`attention.rs`, one head, its
+//! GATII* (`cfg.attention`): P̃ is replaced by attention weights, A_l = (1-α) Att_l(H_{l-1}) H_{l-1} (`gcnii-core/src/attention.rs`, one head, its
 //! vector a_l = [a_src, a_dst] is a parameter of layer l). Everything else is the same.
+//!
+//! The maths (forward, backward) is the `gcnii-core` crate, which runs on buffers it is given; this file is the `Vec` side of it: it makes
+//! the buffers (the work buffer, the flat parameters, the CSR of the graph), calls the core, and gives back `Vec`s.
 //!
 //! Parameter tensors, in this order (the order of the weights file, `weights.rs`): w0, b0, W1 of layers 1..depth,
 //! W2 of layers 1..depth, wo, bo, and only for GATII* the attention vectors of layers 1..depth.
 
-use super::attention;
 use super::features::TypeVocab;
 use super::graph::Graph;
-use super::math::{argmax, matmul, matmul_nt, matmul_tn, softmax_ce, Rng};
+use super::math::Rng;
+use gcnii_core::{workspace_len, Dims, Workspace};
 
-pub const ALPHA: f32 = 0.1;
-pub const LAMBDA: f32 = 0.5;
-
-/// The initial weight of the link head (see `with_new_link_head`).
-pub const LINK_INIT_SCALE: f32 = 6.0;
+pub use gcnii_core::link::LINK_INIT_SCALE;
+pub use gcnii_core::{ALPHA, LAMBDA};
 
 pub const DEFAULT_HIDDEN: usize = 16;
 pub const DEFAULT_DEPTH: usize = 16;
-
-/// Initial scale of the attention vectors: small, so the attention starts close to a plain mean over the neighbourhood.
-const ATT_INIT_STD: f32 = 0.1;
-
-const W0: usize = 0;
-const B0: usize = 1;
-const CONV: usize = 2;
 
 /// The size of a model; the weights file stores it in its header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,32 +42,49 @@ pub struct ModelConfig {
     pub hidden: usize,
     /// Number of graph layers (message passing steps).
     pub depth: usize,
-    /// GATII*: learned graph attention (`attention.rs`) instead of the fixed P̃ in every layer.
+    /// GATII*: learned graph attention (`gcnii-core/src/attention.rs`) instead of the fixed P̃ in every layer.
     pub attention: bool,
 }
 
-/// β_l = ln(λ / l + 1), the identity-mapping strength of layer l (decays with depth).
-fn beta(l: usize) -> f32 {
-    (LAMBDA / l as f32 + 1.0).ln()
-}
-
-/// Index of the tensor of matrix `kind` (0 = W1, neighbors; 1 = W2, residual) of layer `l` (1-based).
-fn conv(depth: usize, kind: usize, l: usize) -> usize {
-    CONV + kind * depth + l - 1
-}
-
-/// What the forward pass keeps for the backward pass.
+/// What the forward pass keeps for the backward pass: the work buffer of the core, and the results copied out of it.
 pub struct Cache {
-    /// h[0] = H0, h[l] = output of layer l.
-    pub h: Vec<Vec<f32>>,
-    /// a[l-1] = A of layer l (B = α H0 is recomputed from h[0]).
-    pub a: Vec<Vec<f32>>,
-    /// GATII*: the attention weights of layer l (`att[l-1]`), flat in the order of `Graph::rows`. Empty without attention.
-    pub att: Vec<Vec<f32>>,
+    buf: Vec<f32>,
+    /// Made for a backward pass (otherwise the buffer is the small one of an inference).
+    training: bool,
     /// Graph embedding: the mean over the nodes of H_depth, [hidden].
     pub pooled: Vec<f32>,
     /// Empty after `encode`.
     pub logits: Vec<f32>,
+    /// H_depth, the embedding of every node, [hidden][n].
+    pub last_h: Vec<f32>,
+}
+
+/// The adjacency of a graph as the CSR buffers of `gcnii_core::Graph`.
+struct Csr {
+    row_ptr: Vec<u32>,
+    col: Vec<u32>,
+    val: Vec<f32>,
+}
+
+impl Csr {
+    fn of(g: &Graph) -> Csr {
+        let row_ptr = std::iter::once(0)
+            .chain(g.rows.iter().scan(0u32, |end, row| {
+                *end += row.len() as u32;
+                Some(*end)
+            }))
+            .collect();
+        let entries = g.rows.iter().flatten();
+        Csr {
+            row_ptr,
+            col: entries.clone().map(|&(j, _)| j as u32).collect(),
+            val: entries.map(|&(_, v)| v).collect(),
+        }
+    }
+
+    fn graph(&self) -> gcnii_core::Graph<'_> {
+        gcnii_core::Graph::new(&self.row_ptr, &self.col, &self.val).expect("a Graph is a valid CSR")
+    }
 }
 
 /// A GCNII* model.
@@ -112,46 +122,24 @@ pub fn add_grads(a: Grads, b: &Grads) -> Grads {
 
 impl GcniiStar {
     pub fn new(cfg: ModelConfig, vocab: TypeVocab, rng: &mut Rng) -> GcniiStar {
-        let ModelConfig {
-            classes,
-            hidden,
-            depth,
-            attention,
-        } = cfg;
-        let in_features = vocab.width();
-        let mut init = |len: usize, std: f32| -> Vec<f32> {
-            (0..len).map(|_| rng.normal() * std).collect()
-        };
-        let w0 = init(hidden * in_features, (2.0 / in_features as f32).sqrt());
-        let convs: Vec<Vec<f32>> = (0..2 * depth)
-            .map(|_| init(hidden * hidden, (1.0 / hidden as f32).sqrt()))
-            .collect();
-        let wo = init(classes * hidden, (2.0 / hidden as f32).sqrt());
-        let params = std::iter::once(w0)
-            .chain(std::iter::once(vec![0.0; hidden]))
-            .chain(convs)
-            .chain(std::iter::once(wo))
-            .chain(std::iter::once(vec![0.0; classes]))
-            .collect::<Vec<Vec<f32>>>();
-        let attn: Vec<Vec<f32>> = (0..if attention { depth } else { 0 })
-            .map(|_| init(2 * hidden, ATT_INIT_STD))
-            .collect();
-        let params = params.into_iter().chain(attn).collect();
-        GcniiStar {
+        let empty = GcniiStar {
             cfg,
             vocab,
-            params,
+            params: Vec::new(),
             link: None,
+        };
+        let mut flat = vec![0.0; empty.dims().params_len()];
+        gcnii_core::init_params(&empty.dims(), rng, &mut flat);
+        GcniiStar {
+            params: empty.split(&flat),
+            ..empty
         }
     }
 
-    /// The same model with a new, untrained link head. It starts as a scaled cosine scorer (every weight `LINK_INIT_SCALE` plus a little noise,
-    /// bias `-LINK_INIT_SCALE / 2`), so training starts from the cosine method and improves on it.
+    /// The same model with a new, untrained link head: a scaled cosine scorer, so training starts from the cosine method and improves on it.
     pub fn with_new_link_head(self, rng: &mut Rng) -> GcniiStar {
-        let head = (0..self.cfg.hidden)
-            .map(|_| LINK_INIT_SCALE + rng.normal() * 0.1)
-            .chain(std::iter::once(-LINK_INIT_SCALE / 2.0))
-            .collect();
+        let mut head = vec![0.0; self.cfg.hidden + 1];
+        gcnii_core::link::init_link_head(rng, &mut head);
         GcniiStar {
             link: Some(head),
             ..self
@@ -165,32 +153,10 @@ impl GcniiStar {
             .ok_or_else(|| "this model has no link head (train one with `sargo gcnii train-link`)".to_string())
     }
 
-    /// Every node embedding (column of a [hidden][n] matrix) scaled to unit length; a zero column stays zero.
-    pub fn unit_columns(h: &[f32], hidden: usize, n: usize) -> Vec<f32> {
-        let norms: Vec<f32> = (0..n).map(|j| (0..hidden).map(|f| h[f * n + j].powi(2)).sum::<f32>().sqrt()).collect();
-        (0..hidden * n)
-            .map(|i| if norms[i % n] > 0.0 { h[i] / norms[i % n] } else { 0.0 })
-            .collect()
-    }
-
-    /// The link logit of the nodes u and v: `head` (hidden weights, then the bias) on the product of their unit embeddings `u_h` ([hidden][n],
-    /// see `unit_columns`): w · (û_u ⊙ û_v) + b.
-    pub fn pair_logit(head: &[f32], unit_h: &[f32], n: usize, u: usize, v: usize) -> f32 {
-        let hidden = head.len() - 1;
-        head[hidden] + (0..hidden).map(|f| head[f] * unit_h[f * n + u] * unit_h[f * n + v]).sum::<f32>()
-    }
-
-    fn wo(&self) -> usize {
-        CONV + 2 * self.cfg.depth
-    }
-
-    fn bo(&self) -> usize {
-        self.wo() + 1
-    }
-
-    /// Index of the attention vector of layer `l` (1-based); only for models with attention.
+    /// Index of the attention vector tensor of layer `l` (1-based); only for models with attention.
+    #[cfg(test)]
     fn att(&self, l: usize) -> usize {
-        self.bo() + l
+        2 + 2 * self.cfg.depth + 2 + l - 1
     }
 
     /// Number of raw features per node, the rows of X.
@@ -243,94 +209,75 @@ impl GcniiStar {
         )
     }
 
-    /// X [in_features][n] -> H0 = ReLU(W0 X + b0) [hidden][n].
-    fn h0(&self, x: &[f32], n: usize) -> Vec<f32> {
-        let hidden = self.cfg.hidden;
-        matmul(&self.params[W0], x, hidden, self.in_features(), n)
+    pub fn dims(&self) -> Dims {
+        Dims {
+            in_features: self.in_features(),
+            hidden: self.cfg.hidden,
+            depth: self.cfg.depth,
+            classes: self.cfg.classes,
+            attention: self.cfg.attention,
+        }
+    }
+
+    /// The tensors of `grads` / `params` one after the other, the layout of the core.
+    fn join(tensors: &[Vec<f32>]) -> Vec<f32> {
+        tensors.concat()
+    }
+
+    fn split(&self, flat: &[f32]) -> Grads {
+        self.param_shapes()
             .iter()
-            .enumerate()
-            .map(|(i, v)| (v + self.params[B0][i / n]).max(0.0))
+            .scan(0, |start, &(r, c)| {
+                *start += r * c;
+                Some(flat[*start - r * c..*start].to_vec())
+            })
             .collect()
+    }
+
+    /// Runs the core on `g` and `x`, with or without the head, on a work buffer made for `training` or only for inference.
+    fn run(&self, g: &Graph, x: &[f32], training: bool, head: bool) -> Cache {
+        let (csr, d) = (Csr::of(g), self.dims());
+        let cg = csr.graph();
+        let mut buf = vec![0.0; workspace_len(&d, g.n, cg.nnz(), training)];
+        let mut ws = Workspace::new(d, g.n, cg.nnz(), training, &mut buf).expect("the buffer is sized by workspace_len");
+        let p = Self::join(&self.params);
+        let done = if head { ws.forward(&p, &cg, x) } else { ws.encode(&p, &cg, x) };
+        done.expect("x and the graph fit the model");
+        let (pooled, logits, last_h) = (ws.pooled().to_vec(), if head { ws.logits().to_vec() } else { Vec::new() }, ws.last_h().to_vec());
+        Cache {
+            buf,
+            training,
+            pooled,
+            logits,
+            last_h,
+        }
     }
 
     //------------------------------------------------------------------------------------------------------------
     // FORWARD
     /// The class logits of a graph (forward pass only). x: the initial matrix X of the graph.
     pub fn logits(&self, g: &Graph, x: &[f32]) -> Vec<f32> {
-        self.forward(g, x).logits
+        self.run(g, x, false, true).logits
     }
 
     /// The graph embedding (pooled vector before the head), [hidden].
     pub fn embed(&self, g: &Graph) -> Vec<f32> {
-        self.encode(g, &self.vocab.initial_matrix(g)).pooled
+        self.run(g, &self.vocab.initial_matrix(g), false, false).pooled
     }
 
     /// The embedding of every node (H_depth, before the pooling), [hidden][n] row-major.
     pub fn node_embeddings(&self, g: &Graph) -> Vec<f32> {
-        let mut cache = self.encode(g, &self.vocab.initial_matrix(g));
-        cache.h.pop().unwrap_or_default()
+        self.run(g, &self.vocab.initial_matrix(g), false, false).last_h
     }
 
+    /// Forward pass that keeps what the backward pass needs.
     pub fn forward(&self, g: &Graph, x: &[f32]) -> Cache {
-        let ModelConfig {
-            classes, hidden, ..
-        } = self.cfg;
-        let cache = self.encode(g, x);
-        // logits = Wo · pooled + bo
-        let logits = matmul(&self.params[self.wo()], &cache.pooled, classes, hidden, 1)
-            .iter()
-            .zip(&self.params[self.bo()])
-            .map(|(v, b)| v + b)
-            .collect();
-        Cache { logits, ..cache }
+        self.run(g, x, true, true)
     }
 
-    /// Input projection, the layers and the mean pooling (no head).
+    /// Input projection, the layers and the mean pooling (no head), keeping what `backward_encoder` needs.
     pub fn encode(&self, g: &Graph, x: &[f32]) -> Cache {
-        let ModelConfig { hidden, depth, .. } = self.cfg;
-        let n = g.n;
-        let (h, a, att) = (1..=depth).fold((vec![self.h0(x, n)], Vec::new(), Vec::new()), |(mut h, mut a, mut att), l| {
-            let (out, neighbors, alpha) = self.layer(g, &h[0], &h[l - 1], l);
-            h.push(out);
-            a.push(neighbors);
-            att.extend(alpha); // one entry per layer, none without attention
-            (h, a, att)
-        });
-        let pooled = (0..hidden)
-            .map(|f| h[depth][f * n..(f + 1) * n].iter().sum::<f32>() / n as f32)
-            .collect();
-        Cache {
-            h,
-            a,
-            att,
-            pooled,
-            logits: Vec::new(),
-        }
-    }
-
-    /// One layer: returns (H_l, A_l, the attention weights if any) from H0 and H_{l-1}.
-    fn layer(&self, g: &Graph, h0: &[f32], prev: &[f32], l: usize) -> (Vec<f32>, Vec<f32>, Option<Vec<f32>>) {
-        let ModelConfig { hidden, depth, .. } = self.cfg;
-        let n = g.n;
-        let b = beta(l);
-        // PROPAGATE + SCALE: A = (1 - α) P̃ H^(l-1)
-        let (propagated, alpha) = if self.cfg.attention {
-            let (out, alpha) = attention::forward(g, prev, &self.params[self.att(l)], hidden);
-            (out, Some(alpha))
-        } else {
-            (g.spmm(prev, hidden), None)
-        };
-        let a: Vec<f32> = propagated.iter().map(|v| v * (1.0 - ALPHA)).collect();
-        // INITIAL RESIDUAL: B = α H^(0), kept separate from A
-        let bres: Vec<f32> = h0.iter().map(|v| ALPHA * v).collect();
-        // TRANSFORM: untied weights, W1 for the neighbors A and W2 for the residual B
-        let w1a = matmul(&self.params[conv(depth, 0, l)], &a, hidden, hidden, n);
-        let w2b = matmul(&self.params[conv(depth, 1, l)], &bres, hidden, hidden, n);
-        // IDENTITY MAPPING + RELU
-        let out = (0..a.len())
-            .map(|i| ((1.0 - b) * (a[i] + bres[i]) + b * (w1a[i] + w2b[i])).max(0.0))
-            .collect();
-        (out, a, alpha)
+        self.run(g, x, true, false)
     }
 
     //------------------------------------------------------------------------------------------------------------
@@ -346,40 +293,22 @@ impl GcniiStar {
         batch_len: usize,
         with_probes: bool,
     ) -> ExampleGrads {
-        let cache = self.forward(g, x);
-        let (loss, dlogits) = softmax_ce(&cache.logits, label);
-        let dlogits: Vec<f32> = dlogits.iter().map(|v| v / batch_len as f32).collect();
-        let (grads, probes) = self.backward(g, x, &cache, &dlogits, with_probes);
+        let (csr, d) = (Csr::of(g), self.dims());
+        let cg = csr.graph();
+        let hn = d.hidden * g.n;
+        let mut buf = vec![0.0; workspace_len(&d, g.n, cg.nnz(), true)];
+        let mut ws = Workspace::new(d, g.n, cg.nnz(), true, &mut buf).expect("the buffer is sized by workspace_len");
+        let mut grads = vec![0.0; d.params_len()];
+        let mut probes = with_probes.then(|| vec![0.0; (d.depth + 1) * hn]);
+        let (loss, correct) = ws
+            .example_grads(&Self::join(&self.params), &cg, x, label, 1.0 / batch_len as f32, &mut grads, probes.as_deref_mut())
+            .expect("x, the graph and the label fit the model");
         ExampleGrads {
             loss,
-            correct: argmax(&cache.logits) == label,
-            grads,
-            probes,
+            correct,
+            grads: self.split(&grads),
+            probes: probes.map_or_else(Vec::new, |p| p.chunks(hn).map(|c| c.to_vec()).collect()),
         }
-    }
-
-    /// The parameter gradients of one example. dlogits: dLoss/dLogits.
-    fn backward(
-        &self,
-        g: &Graph,
-        x: &[f32],
-        c: &Cache,
-        dlogits: &[f32],
-        with_probes: bool,
-    ) -> (Grads, Vec<Vec<f32>>) {
-        let ModelConfig { classes, hidden, .. } = self.cfg;
-        let n = g.n;
-        let (wo, bo) = (self.wo(), self.bo());
-        let mut grads: Grads = self.params.iter().map(|p| vec![0.0; p.len()]).collect();
-
-        // HEAD: dbo = dlogits, dWo = dlogits ⊗ pooled, dpooled = Woᵀ dlogits
-        grads[bo] = dlogits.to_vec();
-        grads[wo] = matmul(dlogits, &c.pooled, classes, 1, hidden);
-        let dpooled = matmul_tn(&self.params[wo], dlogits, classes, hidden, 1);
-
-        // POOLING: every node gets dpooled / n
-        let dh: Vec<f32> = (0..hidden * n).map(|i| dpooled[i / n] / n as f32).collect();
-        self.backward_encoder(g, x, c, dh, grads, with_probes)
     }
 
     /// The gradients of the input projection and the layers, given dH of the last layer ([hidden][n]); `grads` already holds
@@ -390,93 +319,53 @@ impl GcniiStar {
         x: &[f32],
         c: &Cache,
         dh: Vec<f32>,
-        mut grads: Grads,
+        grads: Grads,
         with_probes: bool,
     ) -> (Grads, Vec<Vec<f32>>) {
-        let ModelConfig { hidden, depth, .. } = self.cfg;
-        let n = g.n;
-        let mut probes: Vec<Vec<f32>> = vec![Vec::new(); if with_probes { depth + 1 } else { 0 }];
-
-        // LAYERS, last to first. The state is (dH of the chain path, dH0 collected from the residual paths).
-        let bres: Vec<f32> = c.h[0].iter().map(|v| ALPHA * v).collect();
-        let (dh, dh0) = (1..=depth)
-            .rev()
-            .fold((dh, vec![0.0f32; hidden * n]), |(dh, dh0), l| {
-                let b = beta(l);
-                // RELU MASK: dZ = dH ⊙ 1[H^(l) > 0]
-                let dz: Vec<f32> = dh
-                    .iter()
-                    .zip(&c.h[l])
-                    .map(|(d, h)| if *h <= 0.0 { 0.0 } else { *d })
-                    .collect();
-                let (w1, w2) = (conv(depth, 0, l), conv(depth, 1, l));
-                // INPUT GRADIENTS: dA = (1-β) dZ + β W1ᵀ dZ,  dB = (1-β) dZ + β W2ᵀ dZ
-                let w1td = matmul_tn(&self.params[w1], &dz, hidden, hidden, n);
-                let w2td = matmul_tn(&self.params[w2], &dz, hidden, hidden, n);
-                let da: Vec<f32> = (0..dz.len())
-                    .map(|i| (1.0 - b) * dz[i] + b * w1td[i])
-                    .collect();
-                let db: Vec<f32> = (0..dz.len())
-                    .map(|i| (1.0 - b) * dz[i] + b * w2td[i])
-                    .collect();
-                // WEIGHT GRADIENTS: dW1 = β dZ Aᵀ, dW2 = β dZ Bᵀ
-                grads[w1] = matmul_nt(&dz, &c.a[l - 1], hidden, n, hidden)
-                    .iter()
-                    .map(|v| b * v)
-                    .collect();
-                grads[w2] = matmul_nt(&dz, &bres, hidden, n, hidden)
-                    .iter()
-                    .map(|v| b * v)
-                    .collect();
-                // RESIDUAL PATH: dH0 += α dB
-                if with_probes {
-                    probes[l] = db.iter().map(|d| ALPHA * d).collect(); // PROBE: what layer l adds to dH0
-                }
-                let dh0 = dh0.iter().zip(&db).map(|(s, d)| s + ALPHA * d).collect();
-                // CHAIN PATH: dH^(l-1) = (1-α) P̃ dA
-                let next = if self.cfg.attention {
-                    let datt: Vec<f32> = da.iter().map(|v| v * (1.0 - ALPHA)).collect();
-                    let (dprev, dvec) = attention::backward(g, &c.h[l - 1], &self.params[self.att(l)], &c.att[l - 1], &datt, hidden);
-                    grads[self.att(l)] = dvec;
-                    dprev
-                } else {
-                    g.spmm(&da, hidden).iter().map(|v| v * (1.0 - ALPHA)).collect()
-                };
-                (next, dh0)
-            });
-
-        // H0 MERGE: chain gradient + residual gradients, then the ReLU mask of H0
-        let merged: Vec<f32> = dh.iter().zip(&dh0).map(|(a, b)| a + b).collect();
-        if with_probes {
-            probes[0] = merged.clone(); // PROBE: the whole gradient of H0
-        }
-        let dz0: Vec<f32> = merged
-            .iter()
-            .zip(&c.h[0])
-            .map(|(v, h)| if *h <= 0.0 { 0.0 } else { *v })
-            .collect();
-        // INPUT PROJECTION: db0 = Σ_nodes dZ0, dW0 = dZ0 Xᵀ
-        grads[B0] = (0..hidden)
-            .map(|f| dz0[f * n..(f + 1) * n].iter().sum())
-            .collect();
-        grads[W0] = matmul_nt(&dz0, x, hidden, n, self.in_features());
-        (grads, probes)
+        assert!(c.training, "backward needs the cache of `encode` or `forward`");
+        let (csr, d) = (Csr::of(g), self.dims());
+        let cg = csr.graph();
+        let hn = d.hidden * g.n;
+        let mut buf = c.buf.clone();
+        let mut ws = Workspace::new(d, g.n, cg.nnz(), true, &mut buf).expect("the buffer is the one of the cache");
+        ws.grad_h_mut().copy_from_slice(&dh);
+        let mut flat = Self::join(&grads);
+        let mut probes = with_probes.then(|| vec![0.0; (d.depth + 1) * hn]);
+        ws.backward_encoder(&Self::join(&self.params), &cg, x, &mut flat, probes.as_deref_mut())
+            .expect("x and the graph fit the model");
+        (self.split(&flat), probes.map_or_else(Vec::new, |p| p.chunks(hn).map(|c| c.to_vec()).collect()))
     }
 
-    /// Plain SGD: returns the model with `params - lr * grads`.
+    /// Plain SGD (`gcnii_core::sgd_step`): returns the model with `params - lr * grads`.
     pub fn sgd_step(self, grads: &Grads, lr: f32) -> GcniiStar {
-        let params = self
-            .params
-            .iter()
-            .zip(grads)
-            .map(|(p, g)| p.iter().zip(g).map(|(w, d)| w - lr * d).collect())
-            .collect();
-        GcniiStar { params, ..self }
+        let mut flat = Self::join(&self.params);
+        gcnii_core::sgd_step(&mut flat, &Self::join(grads), lr);
+        GcniiStar {
+            params: self.split(&flat),
+            ..self
+        }
+    }
+
+    /// The link loss of one graph with `x`, the pairs `(u, v, label)` and the link head: (mean loss, pairs right, gradient of the head, and
+    /// with `with_encoder` the gradients of the encoder tensors, zeros in the head tensors), all multiplied by `scale`.
+    pub fn link_grads(&self, g: &Graph, x: &[f32], pairs: &[(usize, usize, f32)], with_encoder: bool, scale: f32) -> Result<(f32, usize, Vec<f32>, Option<Grads>), String> {
+        let head = self.link_head()?;
+        let (csr, d) = (Csr::of(g), self.dims());
+        let cg = csr.graph();
+        let mut buf = vec![0.0; workspace_len(&d, g.n, cg.nnz(), true)];
+        let mut ws = Workspace::new(d, g.n, cg.nnz(), true, &mut buf).map_err(|e| e.to_string())?;
+        let mut head_grads = vec![0.0; head.len()];
+        let mut encoder = with_encoder.then(|| vec![0.0; d.params_len()]);
+        let (loss, correct) = ws
+            .link_grads(&Self::join(&self.params), &cg, x, head, pairs, scale, &mut head_grads, encoder.as_deref_mut())
+            .map_err(|e| e.to_string())?;
+        Ok((loss, correct, head_grads, encoder.map(|e| self.split(&e))))
     }
 }
 
 #[cfg(test)]
 pub mod tests {
+    use super::super::math::cross_entropy;
     use super::*;
 
     pub fn setup() -> (GcniiStar, Graph, Vec<f32>) {
@@ -499,7 +388,7 @@ pub mod tests {
     }
 
     fn loss(m: &GcniiStar, g: &Graph, x: &[f32]) -> f32 {
-        softmax_ce(&m.logits(g, x), 1).0
+        cross_entropy(&m.logits(g, x), 1)
     }
 
     #[test]
@@ -518,10 +407,7 @@ pub mod tests {
         let first = m.att(1);
         m.params[first..].iter_mut().flatten().enumerate().for_each(|(i, v)| *v = ((i % 7) as f32 - 3.0) * 0.4);
         check_gradients(&m, &g, &x);
-        let att = m.forward(&g, &x).att;
-        let rows: usize = g.rows.iter().map(|r| r.len()).sum();
-        assert_eq!(att.len(), m.cfg.depth);
-        assert!(att.iter().all(|a| a.len() == rows));
+        assert!(m.forward(&g, &x).pooled.iter().all(|v| v.is_finite()));
     }
 
     fn check_gradients(m: &GcniiStar, g: &Graph, x: &[f32]) {

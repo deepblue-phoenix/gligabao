@@ -20,7 +20,7 @@
 use super::dataset::Sample;
 use super::features::{MAX_TYPES, TypeVocab};
 use super::graph::Graph;
-use super::math::Rng;
+use super::math::{Permute, Rng};
 use super::model::{add_grads, GcniiStar, Grads, ModelConfig};
 use super::train::TrainControl;
 use std::collections::HashSet;
@@ -126,59 +126,15 @@ pub struct LinkGrads {
     pub encoder: Option<Grads>,
 }
 
-fn bce_with_logit(z: f32, y: f32) -> f32 {
-    z.max(0.0) - z * y + (-z.abs()).exp().ln_1p()
-}
-
-/// Forward and backward of the link loss of one example, every gradient multiplied by `scale` (1 / graphs of the batch).
+/// Forward and backward of the link loss of one example, every gradient multiplied by `scale` (1 / graphs of the batch). The maths is
+/// `gcnii_core::Workspace::link_grads`.
 pub fn link_grads(model: &GcniiStar, ex: &LinkExample, with_encoder: bool, scale: f32) -> Result<LinkGrads, String> {
-    let head = model.link_head()?;
-    let (hidden, depth) = (model.cfg.hidden, model.cfg.depth);
-    let n = ex.graph.n;
-    let cache = model.encode(&ex.graph, &ex.x);
-    let raw = &cache.h[depth];
-    let h = GcniiStar::unit_columns(raw, hidden, n);
-    let m = ex.pairs.len() as f32;
-    // (loss, correct, head gradient, dĤ: the gradient on the unit embeddings)
-    let init = (0.0f32, 0usize, vec![0.0f32; hidden + 1], vec![0.0f32; hidden * n]);
-    let (loss, correct, ghead, dunit) = ex.pairs.iter().fold(init, |(loss, correct, mut gh, mut dh), &(u, v, y)| {
-        let z = GcniiStar::pair_logit(head, &h, n, u, v);
-        let d = (1.0 / (1.0 + (-z).exp()) - y) / m * scale;
-        (0..hidden).for_each(|f| {
-            gh[f] += d * h[f * n + u] * h[f * n + v];
-            dh[f * n + u] += d * head[f] * h[f * n + v];
-            dh[f * n + v] += d * head[f] * h[f * n + u];
-        });
-        gh[hidden] += d;
-        (
-            loss + bce_with_logit(z, y) / m,
-            correct + usize::from((z > 0.0) == (y > 0.5)),
-            gh,
-            dh,
-        )
-    });
-    // back through the normalization: dh = (dĥ - ĥ (ĥ · dĥ)) / |h|, per node
-    let dh: Vec<f32> = (0..hidden * n)
-        .map(|i| {
-            let j = i % n;
-            let norm = (0..hidden).map(|f| raw[f * n + j].powi(2)).sum::<f32>().sqrt();
-            if norm > 0.0 {
-                let dot: f32 = (0..hidden).map(|f| h[f * n + j] * dunit[f * n + j]).sum();
-                (dunit[i] - h[i] * dot) / norm
-            } else {
-                0.0
-            }
-        })
-        .collect();
-    let encoder = with_encoder.then(|| {
-        let zero: Grads = model.params.iter().map(|p| vec![0.0; p.len()]).collect();
-        model.backward_encoder(&ex.graph, &ex.x, &cache, dh, zero, false).0
-    });
+    let (loss, correct, head, encoder) = model.link_grads(&ex.graph, &ex.x, &ex.pairs, with_encoder, scale)?;
     Ok(LinkGrads {
         loss,
         correct,
         pairs: ex.pairs.len(),
-        head: ghead,
+        head,
         encoder,
     })
 }
@@ -311,7 +267,6 @@ pub fn train_link(
 
 #[cfg(test)]
 mod tests {
-    use super::super::math::softmax_ce;
     use super::super::model::tests::setup;
     use super::*;
 
@@ -385,7 +340,6 @@ mod tests {
                 assert!((numeric - enc[t][i]).abs() < 3e-3, "tensor {t}[{i}]: {numeric} vs {}", enc[t][i]);
             }
         }
-        let _ = softmax_ce;
     }
 
     #[test]

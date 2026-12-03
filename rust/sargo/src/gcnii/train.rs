@@ -9,7 +9,7 @@ use super::dataset::Sample;
 use super::features::{TypeVocab, MAX_TYPES};
 use super::graph::Graph;
 use super::metrics::{GradMap, GradStats, ProbeStats};
-use super::math::{argmax, softmax, softmax_ce, Rng};
+use super::math::{argmax, cross_entropy, softmax, Permute, Rng};
 use super::model::{add_grads, GcniiStar, ModelConfig};
 use serde_json::json;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -285,7 +285,7 @@ pub fn evaluate(model: &GcniiStar, samples: &[Sample]) -> Result<(f32, f32), Str
                     logits.len()
                 ));
             }
-            Ok((softmax_ce(&logits, s.label).0, argmax(&logits) == s.label))
+            Ok((cross_entropy(&logits, s.label), argmax(&logits) == s.label))
         })
         .collect::<Result<Vec<_>, String>>()?;
     let n = results.len() as f32;

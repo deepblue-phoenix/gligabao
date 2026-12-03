@@ -11,8 +11,7 @@
 use super::graph::Graph;
 use std::collections::HashMap;
 
-/// Raw features of every node that do not depend on the types: the constant 1 and ln(1+degree).
-pub const BASE: usize = 2;
+pub use gcnii_core::features::BASE;
 
 /// Most node types kept in the vocabulary (the rest share the "unknown type" feature).
 pub const MAX_TYPES: usize = 32;
@@ -57,28 +56,14 @@ impl TypeVocab {
         BASE + self.types.len() + 1
     }
 
-    /// Initial matrix X of shape [width][n] (row-major).
+    /// Initial matrix X of shape [width][n] (row-major), made by `gcnii_core::initial_matrix`.
     pub fn initial_matrix(&self, g: &Graph) -> Vec<f32> {
-        let n = g.n;
-        let unknown = BASE + self.types.len();
-        let type_row = |i: usize| {
-            self.types
-                .iter()
-                .position(|t| *t == g.types[i])
-                .map_or(unknown, |k| BASE + k)
-        };
-        let hot: Vec<usize> = (0..n).map(type_row).collect();
-        (0..self.width())
-            .flat_map(|row| {
-                let hot = &hot;
-                (0..n).map(move |i| match row {
-                    0 => 1.0,
-                    1 => (g.degree[i] as f32).ln_1p(),
-                    r if hot[i] == r => 1.0,
-                    _ => 0.0,
-                })
-            })
-            .collect()
+        let unknown = self.types.len();
+        let type_idx: Vec<usize> = g.types.iter().map(|t| self.types.iter().position(|k| k == t).unwrap_or(unknown)).collect();
+        let degree: Vec<u32> = g.degree.iter().map(|&d| d as u32).collect();
+        let mut x = vec![0.0; self.width() * g.n];
+        gcnii_core::initial_matrix(&degree, &type_idx, unknown, &mut x);
+        x
     }
 }
 

@@ -14,6 +14,7 @@
 
 use super::graph::Graph;
 use super::model::GcniiStar;
+use gcnii_core::link;
 use serde_json::{json, Value};
 
 /// How a pair of nodes is scored.
@@ -83,19 +84,6 @@ impl NewNode {
     }
 }
 
-/// Cosine similarity of columns `a` and `b` of a [hidden][n] matrix (0 when one is a zero vector).
-fn cosine(h: &[f32], n: usize, hidden: usize, a: usize, b: usize) -> f32 {
-    let (dot, na, nb) = (0..hidden).fold((0.0f32, 0.0f32, 0.0f32), |(d, x, y), f| {
-        let (p, q) = (h[f * n + a], h[f * n + b]);
-        (d + p * q, x + p * p, y + q * q)
-    });
-    if na > 0.0 && nb > 0.0 {
-        dot / (na.sqrt() * nb.sqrt())
-    } else {
-        0.0
-    }
-}
-
 /// The graph with the new node added as node `n` (its type, its name, an edge to each of its neighbours).
 pub fn grow(graph: &Graph, node: &NewNode) -> Result<Graph, String> {
     let n = graph.n;
@@ -124,11 +112,12 @@ pub fn score_all(model: &GcniiStar, graph: &Graph, node: &NewNode, method: Metho
     };
     let hidden = model.cfg.hidden;
     let h = model.node_embeddings(&grow(graph, node)?);
-    let unit = GcniiStar::unit_columns(&h, hidden, n + 1);
+    let mut unit = vec![0.0; hidden * (n + 1)];
+    link::unit_columns(&h, hidden, n + 1, &mut unit);
     Ok((0..n)
         .map(|i| match head {
-            Some(w) => 1.0 / (1.0 + (-GcniiStar::pair_logit(w, &unit, n + 1, n, i)).exp()),
-            None => cosine(&h, n + 1, hidden, n, i),
+            Some(w) => link::link_probability(w, &unit, n + 1, n, i),
+            None => link::cosine(&h, n + 1, hidden, n, i),
         })
         .collect())
 }
