@@ -1,6 +1,6 @@
 # GATII*: GCNII* with graph attention
 
-GATII* is the attention variant of [GCNII*](gcnii.md), trained and run on the CPU by [sargo](../../rust/sargo/README.md). It is the same model, with one change: the fixed propagation matrix P̃ of every layer is replaced by **learned attention weights** (one GAT head per layer, Veličković et al., ICLR 2018). The code is in `rust/sargo/src/gcnii/` (`rust/sargo/gcnii-core/src/attention.rs`, see [gcnii-core.md](gcnii-core.md), is new, `model.rs`, `weights.rs`, `train.rs`, `link_train.rs`, `cli.rs`, `users.rs` were extended).
+GATII* is the attention variant of [GCNII*](gcnii.md), trained and run on the CPU by [sargo](../../rust/sargo/README.md). It is the same model, with one change: the fixed propagation matrix P̃ of every layer is replaced by **learned attention weights** (one GAT head per layer, Veličković et al., ICLR 2018). The code is in `rust/sargo/src/gcnii/` (`rust/sargo/gcnii-core/src/gatii/attention.rs`, see [gcnii-core.md](gcnii-core.md), is new, `model.rs`, `weights.rs`, `train.rs`, `link_train.rs`, `cli.rs`, `users.rs` were extended).
 
 ## What changes
 
@@ -15,7 +15,7 @@ A_l   = (1-α) Σ_j α_ij h_j
 
 The neighbourhood of a node is the same as in GCNII*: its neighbours and the node itself (the self loop). Everything else is unchanged: the input projection, the initial residual `α H0`, the identity mapping `β_l = ln(λ/l + 1)`, the separate weights W1 (neighbours) and W2 (residual), the ReLU, the mean pooling and the heads (classification, link).
 
-Each layer `l` has one extra parameter, the attention vector `a_l = [a_src, a_dst]` (`2 * hidden` values). It starts small (normal, std 0.1), so the attention starts close to a plain mean over the neighbourhood. The backward pass is written by hand like the rest of the model (`attention::backward`: through the weighted sum, the softmax and the LeakyReLU), and a finite-difference test checks it.
+Each layer `l` has one extra parameter, the attention vector `a_l = [a_src, a_dst]` (`2 * hidden` values). These learned **parameters** are saved in the weights file; the per-edge **coefficients** `α_ij` computed from them are not stored, they are recomputed on every forward pass (see [gatii_limits.md](gatii_limits.md)). It starts small (normal, std 0.1), so the attention starts close to a plain mean over the neighbourhood. The backward pass is written by hand like the rest of the model (`attention::backward`: through the weighted sum, the softmax and the LeakyReLU), and a finite-difference test checks it.
 
 Cost: the attention costs about as much as the sparse product it replaces (`O(edges * hidden)` per layer), so training time stays in the same order as GCNII*.
 
@@ -42,6 +42,4 @@ The parameter order is: `w0, b0, W1 (layers 1..depth), W2 (layers 1..depth), wo,
 
 ## Limits
 
-- One head, attention over the layer input `H` (not over `W H` as in the original GAT).
-- The attention weights are not returned by the API; only `infer`, `embed` and `link` outputs are.
-- Attention can overfit small graphs; whether it beats GCNII* depends on the data, so compare both on the same validation split.
+See [gatii_limits.md](gatii_limits.md), which also explains the difference between the attention parameters (saved in the weights file) and the attention coefficients `α_ij` (never stored or returned).
