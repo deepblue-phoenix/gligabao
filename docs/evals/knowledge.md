@@ -4,7 +4,7 @@ Evals are end-to-end checks that run `remember` and `query` against the real LLM
 
 Trajectories are generated **only for eval calls** (the calls the eval cases make). The regular endpoints and regular Go calls never build, store or return them.
 
-The evals of the users, their API and their limits are in [user-evals.md](user-evals.md). For the eval format and the runner's usage see [`go/internal/evals/README.md`](../../internal/evals/README.md). This page is about the knowledge-extraction evals; the other eval system, which judges trained models with an LLM, is in [training/EVALS.md](training.md) (the two are described together in [`go/internal/evals/README.md`](../../internal/evals/README.md)).
+The evals of the users, their API and their limits are in [user-evals.md](user-evals.md). For the eval format and the runner's usage see [`go/internal/evals/README.md`](../../go/internal/evals/README.md). This page is about the knowledge-extraction evals; the other eval system, which judges trained models with an LLM, is in [training/EVALS.md](training.md) (the two are described together in [`go/internal/evals/README.md`](../../go/internal/evals/README.md)).
 
 ## Eval calls
 

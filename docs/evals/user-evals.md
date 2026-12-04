@@ -83,4 +83,4 @@ The admin API (`/v1/gb/admin/api/evals/**`, never proxied) reads the same tables
 
 ## The developer runner
 
-`./run_evals.sh -user <user>` (see [`go/internal/evals/README.md`](../../internal/evals/README.md)) runs the files of `evals_knowledge_dirs` on a database of its own, as an owner given with `-user`. It is a developer tool; the server does not read those directories.
+`./run_evals.sh -user <user>` (see [`go/internal/evals/README.md`](../../go/internal/evals/README.md)) runs the files of `evals_knowledge_dirs` on a database of its own, as an owner given with `-user`. It is a developer tool; the server does not read those directories.

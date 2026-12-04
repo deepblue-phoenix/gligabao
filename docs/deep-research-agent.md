@@ -163,7 +163,7 @@ The agent can record a run as an **ATIF trajectory** (the format the [evals](eva
 
 The Modal function passes `--export` and hands the file to the server, which loads it into its databases (`go/internal/db/dbimport`): see [research.md](agents/research.md#what-comes-back-the-import).
 
-To run it on another platform cross-compile it as any Go program, e.g. `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bootstrap ./cmd/gligabao_agent`. Without `./run_build.sh` the version it reports is `local` (the script sets it from `VERSION` with `-X main.version`).
+To run it on another platform cross-compile it as any Go program, e.g. `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bootstrap ./go/cmd/gligabao_agent`. Without `./run_build.sh` the version it reports is `local` (the script sets it from `VERSION` with `-X main.version`).
 
 ## Not included yet
 
