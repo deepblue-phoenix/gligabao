@@ -26,8 +26,19 @@ fn scores(h: &[f32], a: &[f32], hidden: usize, n: usize, src: &mut [f32], dst: &
     }
 }
 
+/// What the attention of one layer reads: the graph, H [hidden][n] and the attention vector `a` (`2 * hidden`).
+#[derive(Clone, Copy)]
+pub struct Attention<'a> {
+    pub graph: Graph<'a>,
+    pub h: &'a [f32],
+    pub a: &'a [f32],
+    pub hidden: usize,
+}
+
 /// out [hidden][n] and alpha (one value per graph entry).
-pub fn forward(g: &Graph, h: &[f32], a: &[f32], hidden: usize, out: &mut [f32], alpha: &mut [f32], scratch: &mut [f32]) {
+pub fn forward(at: &Attention, out: &mut [f32], alpha: &mut [f32], scratch: &mut [f32]) {
+    let Attention { graph: g, h, a, hidden } = *at;
+    let g = &g;
     let n = g.n;
     let (src, rest) = scratch.split_at_mut(n);
     let dst = &mut rest[..n];
@@ -49,7 +60,9 @@ pub fn forward(g: &Graph, h: &[f32], a: &[f32], hidden: usize, out: &mut [f32], 
 }
 
 /// Backward of `forward`. `dout`: gradient of the output. Writes dH [hidden][n] and da (shaped like `a`).
-pub fn backward(g: &Graph, h: &[f32], a: &[f32], alpha: &[f32], dout: &[f32], hidden: usize, dh: &mut [f32], da: &mut [f32], scratch: &mut [f32]) {
+pub fn backward(at: &Attention, alpha: &[f32], dout: &[f32], dh: &mut [f32], da: &mut [f32], scratch: &mut [f32]) {
+    let Attention { graph: g, h, a, hidden } = *at;
+    let g = &g;
     let n = g.n;
     let (src, rest) = scratch.split_at_mut(n);
     let (dst, rest) = rest.split_at_mut(n);

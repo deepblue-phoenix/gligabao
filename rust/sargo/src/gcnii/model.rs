@@ -13,7 +13,7 @@
 //! Layout: [features][nodes], row-major. The model is immutable: `example_grads` returns the gradients of one
 //! example and `sgd_step` returns the updated model (see `train.rs`).
 //!
-//! GATII* (`cfg.attention`): P̃ is replaced by attention weights, A_l = (1-α) Att_l(H_{l-1}) H_{l-1} (`gcnii-core/src/attention.rs`, one head, its
+//! GATII* (`cfg.attention`): P̃ is replaced by attention weights, A_l = (1-α) Att_l(H_{l-1}) H_{l-1} (`gcnii-core/src/gatii/attention.rs`, one head, its
 //! vector a_l = [a_src, a_dst] is a parameter of layer l). Everything else is the same.
 //!
 //! The maths (forward, backward) is the `gcnii-core` crate, which runs on buffers it is given; this file is the `Vec` side of it: it makes
@@ -25,7 +25,7 @@
 use super::features::TypeVocab;
 use super::graph::Graph;
 use super::math::Rng;
-use gcnii_core::{workspace_len, Dims, Workspace};
+use gcnii_core::{workspace_len, Dims, Gradients, Input, LinkGradients, LinkTask, Workspace};
 
 pub use gcnii_core::link::LINK_INIT_SCALE;
 pub use gcnii_core::{ALPHA, LAMBDA};
@@ -42,7 +42,7 @@ pub struct ModelConfig {
     pub hidden: usize,
     /// Number of graph layers (message passing steps).
     pub depth: usize,
-    /// GATII*: learned graph attention (`gcnii-core/src/attention.rs`) instead of the fixed P̃ in every layer.
+    /// GATII*: learned graph attention (`gcnii-core/src/gatii/attention.rs`) instead of the fixed P̃ in every layer.
     pub attention: bool,
 }
 
@@ -241,7 +241,8 @@ impl GcniiStar {
         let mut buf = vec![0.0; workspace_len(&d, g.n, cg.nnz(), training)];
         let mut ws = Workspace::new(d, g.n, cg.nnz(), training, &mut buf).expect("the buffer is sized by workspace_len");
         let p = Self::join(&self.params);
-        let done = if head { ws.forward(&p, &cg, x) } else { ws.encode(&p, &cg, x) };
+        let input = Input { params: &p, graph: cg, x };
+        let done = if head { ws.forward(input) } else { ws.encode(input) };
         done.expect("x and the graph fit the model");
         let (pooled, logits, last_h) = (ws.pooled().to_vec(), if head { ws.logits().to_vec() } else { Vec::new() }, ws.last_h().to_vec());
         Cache {
@@ -300,8 +301,10 @@ impl GcniiStar {
         let mut ws = Workspace::new(d, g.n, cg.nnz(), true, &mut buf).expect("the buffer is sized by workspace_len");
         let mut grads = vec![0.0; d.params_len()];
         let mut probes = with_probes.then(|| vec![0.0; (d.depth + 1) * hn]);
+        let p = Self::join(&self.params);
+        let out = Gradients { params: &mut grads, probes: probes.as_deref_mut() };
         let (loss, correct) = ws
-            .example_grads(&Self::join(&self.params), &cg, x, label, 1.0 / batch_len as f32, &mut grads, probes.as_deref_mut())
+            .example_grads(Input { params: &p, graph: cg, x }, label, 1.0 / batch_len as f32, out)
             .expect("x, the graph and the label fit the model");
         ExampleGrads {
             loss,
@@ -331,7 +334,9 @@ impl GcniiStar {
         ws.grad_h_mut().copy_from_slice(&dh);
         let mut flat = Self::join(&grads);
         let mut probes = with_probes.then(|| vec![0.0; (d.depth + 1) * hn]);
-        ws.backward_encoder(&Self::join(&self.params), &cg, x, &mut flat, probes.as_deref_mut())
+        let p = Self::join(&self.params);
+        let out = Gradients { params: &mut flat, probes: probes.as_deref_mut() };
+        ws.backward_encoder(Input { params: &p, graph: cg, x }, out)
             .expect("x and the graph fit the model");
         (self.split(&flat), probes.map_or_else(Vec::new, |p| p.chunks(hn).map(|c| c.to_vec()).collect()))
     }
@@ -356,8 +361,10 @@ impl GcniiStar {
         let mut ws = Workspace::new(d, g.n, cg.nnz(), true, &mut buf).map_err(|e| e.to_string())?;
         let mut head_grads = vec![0.0; head.len()];
         let mut encoder = with_encoder.then(|| vec![0.0; d.params_len()]);
+        let p = Self::join(&self.params);
+        let out = LinkGradients { head: &mut head_grads, encoder: encoder.as_deref_mut() };
         let (loss, correct) = ws
-            .link_grads(&Self::join(&self.params), &cg, x, head, pairs, scale, &mut head_grads, encoder.as_deref_mut())
+            .link_grads(Input { params: &p, graph: cg, x }, LinkTask { head, pairs }, scale, out)
             .map_err(|e| e.to_string())?;
         Ok((loss, correct, head_grads, encoder.map(|e| self.split(&e))))
     }

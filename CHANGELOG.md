@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.261.2] - 2026-12-04
+
+### Changed
+
+- The `gcnii-core` crate (`rust/sargo/gcnii-core`) is laid out by model. `common/` holds what GCNII* and GATII* share (the graph, the features, the RNG, the initial weights, the size and parameter layout, the work buffer and the layer loop, the link head, the C ABI); `gcnii/` holds GCNII* (its propagation `Â h`); `gatii/` holds GATII* (the graph attention in `gatii/attention.rs`, its attention vectors and its buffers). `common/dispatch.rs` is the only place of `common/` that calls into the two models. The long argument lists are grouped in structs: `Workspace::encode`, `forward`, `example_grads`, `backward_encoder` and `link_grads` take an `Input { params, graph, x }` (and `Gradients`, `LinkTask`, `LinkGradients` for what they write) instead of separate slices (**breaking for Rust code that calls `gcnii-core` directly**; the C ABI is unchanged). Same maths, bit for bit. The public API is unchanged, so sargo and the C ABI need no change; the maths and the weights files are unchanged. `docs/graph_algo/gcnii-core.md` lists the new files.
+
 ## [0.261.1] - 2026-12-04
 
 ### Changed

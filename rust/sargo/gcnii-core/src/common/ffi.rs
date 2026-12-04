@@ -10,7 +10,7 @@
 //! ```
 //! A caller of the static library provides the `#[panic_handler]` (a `no_std` library cannot).
 
-use crate::{Dims, Error, Graph, Workspace};
+use crate::{Dims, Error, Gradients, Graph, Input, Workspace};
 use core::slice::{from_raw_parts, from_raw_parts_mut};
 
 fn code(r: Result<(), Error>) -> i32 {
@@ -42,7 +42,7 @@ pub unsafe extern "C" fn gcnii_forward(
         Err(e) => return code(Err(e)),
     };
     let r = Workspace::new(*d, n, nnz, false, from_raw_parts_mut(work, work_len)).and_then(|mut ws| {
-        ws.forward(from_raw_parts(params, d.params_len()), &g, from_raw_parts(x, d.in_features * n))?;
+        ws.forward(Input { params: from_raw_parts(params, d.params_len()), graph: g, x: from_raw_parts(x, d.in_features * n) })?;
         if !logits.is_null() {
             from_raw_parts_mut(logits, d.classes).copy_from_slice(ws.logits());
         }
@@ -69,7 +69,9 @@ pub unsafe extern "C" fn gcnii_example_grads(
         Err(e) => return code(Err(e)),
     };
     let r = Workspace::new(*d, n, nnz, true, from_raw_parts_mut(work, work_len)).and_then(|mut ws| {
-        let (l, _) = ws.example_grads(from_raw_parts(params, d.params_len()), &g, from_raw_parts(x, d.in_features * n), label, scale, from_raw_parts_mut(grads, d.params_len()), None)?;
+        let input = Input { params: from_raw_parts(params, d.params_len()), graph: g, x: from_raw_parts(x, d.in_features * n) };
+        let out = Gradients { params: from_raw_parts_mut(grads, d.params_len()), probes: None };
+        let (l, _) = ws.example_grads(input, label, scale, out)?;
         *loss = l;
         Ok(())
     });

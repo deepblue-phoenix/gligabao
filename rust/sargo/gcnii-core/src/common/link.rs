@@ -3,7 +3,7 @@
 //! The head is `hidden` weights and a bias. It scores a pair of nodes from their embeddings normalized to unit length (`unit_columns`):
 //! logit = w · (û_u ⊙ û_v) + b. It starts as a scaled cosine scorer (`init_link_head`), so training starts from the cosine method.
 
-use crate::{Error, Rng, Workspace};
+use crate::{Error, Gradients, Input, LinkGradients, LinkTask, Rng, Workspace};
 
 /// The initial weight of the link head.
 pub const LINK_INIT_SCALE: f32 = 6.0;
@@ -59,13 +59,11 @@ fn bce_with_logit(z: f32, y: f32) -> f32 {
 
 impl<'a> Workspace<'a> {
     /// Forward and backward of the link loss of one graph, a training workspace. `pairs`: (u, v, label 0 or 1), at least one. The loss is the
-    /// mean binary cross-entropy of the pairs, every gradient multiplied by `scale`. Writes the gradient of the head into `head_grads`
-    /// (`hidden + 1`) and, with `encoder_grads` (`params_len`), the gradients of the encoder tensors (see `backward_encoder`; `wo`
+    /// mean binary cross-entropy of the pairs, every gradient multiplied by `scale`. Writes the gradient of the head into `out.head`
+    /// (`hidden + 1`) and, with `out.encoder` (`params_len`), the gradients of the encoder tensors (see `backward_encoder`; `wo`
     /// and `bo` are not touched). Returns the loss and how many pairs were right (logit > 0 for a link).
-    pub fn link_grads(
-        &mut self, p: &[f32], g: &crate::Graph, x: &[f32], head: &[f32], pairs: &[(usize, usize, f32)], scale: f32, head_grads: &mut [f32],
-        encoder_grads: Option<&mut [f32]>,
-    ) -> Result<(f32, usize), Error> {
+    pub fn link_grads(&mut self, input: Input, task: LinkTask, scale: f32, out: LinkGradients) -> Result<(f32, usize), Error> {
+        let (LinkTask { head, pairs }, LinkGradients { head: head_grads, encoder: encoder_grads }) = (task, out);
         let (hidden, n) = (self.d.hidden, self.n);
         if !self.training {
             return Err(Error::Inference);
@@ -73,7 +71,7 @@ impl<'a> Workspace<'a> {
         if head.len() != hidden + 1 || head_grads.len() != hidden + 1 || pairs.is_empty() || pairs.iter().any(|&(u, v, _)| u >= n || v >= n) {
             return Err(Error::Shape);
         }
-        self.encode(p, g, x)?;
+        self.encode(input)?;
         let hn = hidden * n;
         let m = pairs.len() as f32;
         let (loss, correct) = {
@@ -108,7 +106,7 @@ impl<'a> Workspace<'a> {
             (loss, correct)
         };
         if let Some(grads) = encoder_grads {
-            self.backward_encoder(p, g, x, grads, None)?;
+            self.backward_encoder(input, Gradients { params: grads, probes: None })?;
         }
         Ok((loss, correct))
     }

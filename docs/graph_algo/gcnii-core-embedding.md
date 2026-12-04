@@ -31,7 +31,7 @@ The entry points check lengths. They do **not** check what a CSR can still get w
 - every column appears **once per row** (a duplicate gives a wrong Â; the crate only checks that a row has at most `n` entries);
 - the row of node `i` contains `i` itself (the self loop), and the matrix is symmetric (`j` in row `i` iff `i` in row `j`): `normalize` takes the length of a row as the degree;
 - `type_idx` values are at most `types`, `degree` is the number of neighbours without the self loop;
-- through the C ABI, that every pointer is valid for its length (see the `Safety` notes in `ffi.rs`) and 4-byte aligned.
+- through the C ABI, that every pointer is valid for its length (see the `Safety` notes in `common/ffi.rs`) and 4-byte aligned.
 
 ## Embedding step by step
 
@@ -70,7 +70,7 @@ fn csr(n: usize, edges: &[(u32, u32)], row_ptr: &mut [u32], col: &mut [u32], val
 ```
 
 5. **Build X** with `initial_matrix(&degree, &type_idx, types, &mut x)`. `degree[i]` is `row_ptr[i + 1] - row_ptr[i] - 1`. The type index is the position of the node's type in the table of step 1, or `types` for a type that is not in it (the model has a row for "unknown type"). The table must be the one of the file: another order gives wrong features without any error.
-6. **Run**: `Workspace::new(dims, n, nnz, false, &mut buf)?`, `ws.forward(&params, &g, &x)?`, then `ws.logits()`, `ws.pooled()` (the graph embedding) or `ws.last_h()` (the node embeddings). `argmax` of the logits is the class.
+6. **Run**: `Workspace::new(dims, n, nnz, false, &mut buf)?`, `ws.forward(Input { params: &params, graph: g, x: &x })?`, then `ws.logits()`, `ws.pooled()` (the graph embedding) or `ws.last_h()` (the node embeddings). `argmax` of the logits is the class.
 7. **From C**, the same through `gcnii_workspace_len` and `gcnii_forward` (see [gcnii-core.md](gcnii-core.md)); the CSR and X are built by the C code.
 8. **Link a panic handler.** On a bare-metal target, a `no_std` binary must define one (`#[panic_handler]`), and a program that links the crate as a static library must too.
 
