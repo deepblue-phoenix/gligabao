@@ -41,7 +41,7 @@ use super::link_train::{train_link, Encoder, LinkOptions};
 use super::model::{kind_of_request, DEFAULT_DEPTH, DEFAULT_HIDDEN};
 use super::train::{evaluate, infer, train, TrainOptions};
 use super::weights;
-use graph_core::Kind;
+use super::engine::Kind;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};

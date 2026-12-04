@@ -8,7 +8,7 @@ use sargo::gcnii::link::{predict, NewNode};
 use sargo::gcnii::link_train::{train_link, Encoder, LinkOptions};
 use sargo::gcnii::train::{evaluate, infer, train, TrainOptions};
 use sargo::gcnii::weights;
-use graph_core::Kind;
+use sargo::gcnii::engine::Kind;
 use std::fs;
 
 const CLASSES: [&str; 3] = ["path", "star", "clique"];

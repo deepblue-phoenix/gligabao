@@ -1,8 +1,9 @@
-//! The arguments the passes of a `Workspace` share, grouped so that no call takes a long list of slices.
+//! The plain argument structs that the passes of a model's `Workspace` take, grouped so that no call takes a long list of slices.
+//! They only name slices; each model decides what the layout of its parameters is.
 
-use super::Graph;
+use super::graph::Graph;
 
-/// What a pass reads: the flat parameters (`Dims::params_len`), the graph and X (`[in_features][n]`).
+/// What a pass reads: the flat parameters (the model's `Dims::params_len`), the graph and X (`[in_features][n]`).
 #[derive(Clone, Copy)]
 pub struct Input<'a> {
     pub params: &'a [f32],

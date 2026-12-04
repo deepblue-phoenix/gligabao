@@ -7,7 +7,8 @@
 //! `a` is `2 * hidden` values: a_src, then a_dst. α is stored flat, in the order of the graph entries. H is [hidden][n].
 //! The graph values (Â) are not used. `scratch` is `5 * n` floats (the forward uses the first `2 * n`).
 
-use crate::{softmax, Graph};
+use crate::common::graph::Graph;
+use crate::common::math::softmax;
 
 const LEAKY_SLOPE: f32 = 0.2;
 

@@ -23,7 +23,7 @@ use super::graph::Graph;
 use super::math::{Permute, Rng};
 use super::model::{add_grads, GcniiStar, Grads, ModelConfig};
 use super::train::TrainControl;
-use graph_core::Kind;
+use super::engine::Kind;
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

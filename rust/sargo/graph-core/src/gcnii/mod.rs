@@ -1,26 +1,29 @@
-//! GCNII*: the untied variant of GCNII (Chen et al., ICML 2020). Its layers propagate with the fixed matrix Â (the renormalized adjacency,
-//! `Graph`), so a model of this kind has no tensors beyond the shared ones (`common/dims.rs`). The rest of the model (the input
-//! projection, the identity mapping, the pooling and the head) is shared with GATII* and runs in `common/workspace.rs`.
+//! GCNII*: the untied variant of GCNII (Chen et al., ICML 2020), hand written, forward and backward, in `no_std` and **without an allocator**.
+//! A self-contained model: its own `Dims`, parameter layout, work buffer, passes and C ABI. It uses `crate::common` (small pure functions)
+//! and nothing of `gatii/` or `graphgps/`.
+//!
+//!   H0   = ReLU(W0 X + b0)                                                   X: the raw node features, [in_features][n]
+//!   A_l  = (1-α) Â H_{l-1}                                                   `propagate.rs`
+//!   B_l  = α H0                                                              initial residual
+//!   H_l  = ReLU(A_l ((1-β_l) I + β_l W1_l) + B_l ((1-β_l) I + β_l W2_l))     l = 1..depth, β_l = ln(λ/l + 1)
+//!   out  = Wo · mean_nodes(H_depth) + bo                                     graph embedding -> class logits
+//!
+//! Files: `dims.rs` (size and parameter layout), `init.rs`, `propagate.rs` (Â and its backward), `workspace.rs` (the work buffer and the
+//! passes), `ffi.rs` (C ABI), `tests.rs`.
+//!
+//! **Memory.** Nothing is allocated. The caller gives: the parameters (one flat `&[f32]`, `Dims::params_len`; the gradients the same layout),
+//! the graph (`common::graph::Graph`, CSR) and X, and one work buffer of `workspace_len(..)` floats that `Workspace::new` carves up. Every
+//! tensor is [features][nodes], row-major.
 
-use crate::Graph;
-
-/// The propagation of one layer: `out = Â h`, [hidden][n].
-pub fn propagate(g: &Graph, h: &[f32], hidden: usize, out: &mut [f32]) {
-    g.spmm(h, hidden, out);
-}
-
-/// Backward of `propagate`: `dh = Âᵀ dout` (Â is symmetric, so `Âᵀ = Â`).
-pub fn propagate_backward(g: &Graph, dout: &[f32], hidden: usize, dh: &mut [f32]) {
-    g.spmm(dout, hidden, dh);
-}
-
+pub mod dims;
+pub mod ffi;
+pub mod init;
+pub mod propagate;
+pub mod workspace;
 #[cfg(test)]
-mod tests {
-    use crate::Dims;
+mod tests;
 
-    #[test]
-    fn has_no_tensors_beyond_the_shared_ones() {
-        let d = Dims { in_features: 4, hidden: 5, depth: 3, classes: 3, kind: crate::Kind::Gcnii };
-        assert_eq!(d.params_len(), d.bo().end);
-    }
-}
+pub use dims::Dims;
+pub use init::init_params;
+pub use propagate::{propagate, propagate_backward};
+pub use workspace::{workspace_len, Workspace};

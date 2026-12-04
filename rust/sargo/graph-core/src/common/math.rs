@@ -1,4 +1,4 @@
-//! The constants and scalar helpers both models use.
+//! The constants and small pure scalar helpers the models use.
 
 pub const ALPHA: f32 = 0.1;
 pub const LAMBDA: f32 = 0.5;

@@ -4,7 +4,7 @@
 pub enum Error {
     /// A slice has the wrong length, the graph is not a valid CSR, or the label is out of range.
     Shape,
-    /// The work buffer is shorter than `workspace_len`.
+    /// The work buffer is shorter than the model's `workspace_len`.
     Buffer,
     /// A backward pass on a `Workspace` made for inference (`training == false`).
     Inference,

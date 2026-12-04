@@ -28,10 +28,11 @@
 use super::features::TypeVocab;
 use super::graph::Graph;
 use super::math::Rng;
-use graph_core::{workspace_len, Dims, Gradients, Input, Kind, LinkGradients, LinkTask, Workspace};
+use super::engine::{init_params, workspace_len, Dims, Kind, Workspace};
+use graph_core::common::input::{Gradients, Input, LinkGradients, LinkTask};
 
-pub use graph_core::link::LINK_INIT_SCALE;
-pub use graph_core::{ALPHA, LAMBDA};
+pub use graph_core::common::link::LINK_INIT_SCALE;
+pub use graph_core::common::math::{ALPHA, LAMBDA};
 
 pub const DEFAULT_HIDDEN: usize = 16;
 pub const DEFAULT_DEPTH: usize = 16;
@@ -93,7 +94,7 @@ pub struct Cache {
     pub last_h: Vec<f32>,
 }
 
-/// The adjacency of a graph as the CSR buffers of `graph_core::Graph`.
+/// The adjacency of a graph as the CSR buffers of `graph_core::common::graph::Graph`.
 struct Csr {
     row_ptr: Vec<u32>,
     col: Vec<u32>,
@@ -116,8 +117,8 @@ impl Csr {
         }
     }
 
-    fn graph(&self) -> graph_core::Graph<'_> {
-        graph_core::Graph::new(&self.row_ptr, &self.col, &self.val).expect("a Graph is a valid CSR")
+    fn graph(&self) -> graph_core::common::graph::Graph<'_> {
+        graph_core::common::graph::Graph::new(&self.row_ptr, &self.col, &self.val).expect("a Graph is a valid CSR")
     }
 }
 
@@ -163,7 +164,7 @@ impl GcniiStar {
             link: None,
         };
         let mut flat = vec![0.0; empty.dims().params_len()];
-        graph_core::init_params(&empty.dims(), rng, &mut flat);
+        init_params(&empty.dims(), rng, &mut flat);
         GcniiStar {
             params: empty.split(&flat),
             ..empty
@@ -173,7 +174,7 @@ impl GcniiStar {
     /// The same model with a new, untrained link head: a scaled cosine scorer, so training starts from the cosine method and improves on it.
     pub fn with_new_link_head(self, rng: &mut Rng) -> GcniiStar {
         let mut head = vec![0.0; self.cfg.hidden + 1];
-        graph_core::link::init_link_head(rng, &mut head);
+        graph_core::common::link::init_link_head(rng, &mut head);
         GcniiStar {
             link: Some(head),
             ..self
@@ -409,10 +410,10 @@ impl GcniiStar {
         (self.split(&flat), probes.map_or_else(Vec::new, |p| p.chunks(hn).map(|c| c.to_vec()).collect()))
     }
 
-    /// Plain SGD (`graph_core::sgd_step`): returns the model with `params - lr * grads`.
+    /// Plain SGD (`graph_core::common::math::sgd_step`): returns the model with `params - lr * grads`.
     pub fn sgd_step(self, grads: &Grads, lr: f32) -> GcniiStar {
         let mut flat = Self::join(&self.params);
-        graph_core::sgd_step(&mut flat, &Self::join(grads), lr);
+        graph_core::common::math::sgd_step(&mut flat, &Self::join(grads), lr);
         GcniiStar {
             params: self.split(&flat),
             ..self

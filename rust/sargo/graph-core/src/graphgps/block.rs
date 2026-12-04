@@ -7,8 +7,9 @@
 //! every node (`n` each). Training scratch after the two rows of `n`: dx (the gradient that reaches the layer input through the block),
 //! dY, dU `2h`, dO, dQ, dK, dV.
 
-use super::{attention, block_tensors, ffn, heads, linear, linear_back_acc, weight_grad};
-use crate::Dims;
+use super::attention;
+use super::dims::{block_tensors, ffn, heads, Dims};
+use super::ops::{linear, linear_back_acc, weight_grad};
 
 const EPS: f32 = 1e-5;
 

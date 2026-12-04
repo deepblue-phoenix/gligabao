@@ -18,7 +18,7 @@ use super::link_train::{train_link, Encoder, LinkOptions};
 use super::model::{kind_of_request, GcniiStar, DEFAULT_DEPTH, DEFAULT_HIDDEN};
 use super::train::{evaluate, train_with, TrainControl, TrainOptions};
 use super::weights;
-use graph_core::Kind;
+use super::engine::Kind;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;

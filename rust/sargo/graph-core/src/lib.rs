@@ -1,35 +1,22 @@
-//! graph-core: the graph models. GCNII* (the untied variant of GCNII, Chen et al., ICML 2020), GATII* (the same with graph attention instead
-//! of the fixed propagation) and GraphGPS, forward and backward, hand written, in `no_std` and **without an allocator**.
+//! graph-core: the graph models, forward and backward, hand written, in `no_std` and **without an allocator**.
 //!
-//!   H0   = ReLU(W0 X + b0)                                                   X: the raw node features, [in_features][n]
-//!   A_l  = (1-α) Â H_{l-1}        (GATII*: (1-α) Att_l(H_{l-1}) H_{l-1}, see `gatii/attention.rs`)
-//!   B_l  = α H0                                                              initial residual
-//!   H_l  = ReLU(A_l ((1-β_l) I + β_l W1_l) + B_l ((1-β_l) I + β_l W2_l))     l = 1..depth, β_l = ln(λ/l + 1)
-//!   out  = Wo · mean_nodes(H_depth) + bo                                     graph embedding -> class logits
+//! Three independent models, each in its own directory with its own `Dims`, parameter layout, work buffer, passes, C ABI and tests:
+//!   - `gcnii/`: GCNII* (the untied variant of GCNII, Chen et al., ICML 2020), fixed propagation Â.
+//!   - `gatii/`: GATII*, GCNII* with graph attention instead of the fixed propagation (`gatii/attention.rs`).
+//!   - `graphgps/`: GraphGPS (RWSE + local GCNII* layer + global self-attention, LayerNorm, FFN).
 //!
-//! The crate is laid out in four parts:
-//!   - `common/`: what both models share: `Graph` (CSR, with the self loops), `features` (X), `Rng`, `init_params`, `Dims` (the size and the
-//!     layout of the shared tensors), `Workspace` (the work buffer and the layer loop, H0, the pooling, the head and their backward), the
-//!     link head (`link`), the C ABI (`ffi`) and the scalar helpers (`math`).
-//!   - `gcnii/`: GCNII*. Its propagation is `Â h` (`gcnii::propagate`, and its backward); it has no tensors of its own.
-//!   - `gatii/`: GATII*. Its propagation is graph attention (`gatii::propagate`, `gatii/attention.rs`); its own tensors are the attention
-//!     vectors (`gatii::att`), and its own buffers are α and the attention scratch (`gatii::buffers`).
-//!   - `graphgps/`: GraphGPS (RWSE + local GCNII* layer + global self-attention, LayerNorm, FFN); its tensors are the RWSE MLP and the
-//!     block of every layer (`graphgps::rwse_tensors`, `block_tensors`), its buffers the kept floats of the layers and the RWSE input.
+//! A model uses `common/` and nothing of the other models; no model calls another, and the crate has no model dispatch: the caller picks
+//! `graph_core::gcnii`, `graph_core::gatii` or `graph_core::graphgps` and uses its `Dims`, `Workspace`, `workspace_len`, `init_params`.
+//! A model can be changed, extended or deleted without touching the others.
 //!
-//! `Dims::kind` picks the model. `common/dispatch.rs` is the only file of `common/` that calls `gcnii/` or `gatii/`: the
-//! layer loop in `common/workspace.rs` asks it for the propagation, the extra tensors and the extra buffers of the model.
+//! `common/` holds only small pure functions and plain types (graph, features, RNG, scalar helpers, the link head, the error type) and
+//! the kernels of GCNII* that GATII* and GraphGPS also run (`common/layer.rs`). Changing it changes all models, so it stays small; code that
+//! only one model needs belongs to that model, even if another has a similar copy.
 //!
-//! **Memory.** The crate never allocates. The caller gives it three things, all plain slices (a Rust `Vec`, an array, or a C buffer
-//! through `ffi`; f32 aligned):
-//!   - the parameters, one flat `&[f32]` (`Dims::params_len`), the tensors one after the other in the order of `Dims::w0`, `b0`, `w1`,
-//!     `w2`, `wo`, `bo`, and for GATII* `gatii::att` / `graphgps::rwse_tensors`, `block_tensors`; and the gradients, the same layout;
-//!   - the graph (`Graph`, CSR) and X;
-//!   - one work buffer, `&mut [f32]` of `workspace_len(..)` floats, that `Workspace::new` carves up. It holds everything a pass needs; a
-//!     `Workspace` is for one graph size (`n`, `nnz`) and is made again (it costs nothing) for the next.
-//!
-//! Every tensor is [features][nodes], row-major. Parts of the pipeline that need strings, files or an RNG (node types, weights file,
-//! initialisation, SGD, batching) are not here: they are the caller's.
+//! **Memory.** The crate never allocates. The caller gives plain slices (a Rust `Vec`, an array, or a C buffer through a model's `ffi`;
+//! f32 aligned): the flat parameters, the graph (`common::graph::Graph`, CSR) and X, and one work buffer of `workspace_len(..)` floats
+//! that `Workspace::new` carves up. Every tensor is [features][nodes], row-major. Parts of the pipeline that need strings, files or an
+//! RNG (node types, weights file, initialisation, SGD, batching) are the caller's.
 
 #![no_std]
 #[cfg(test)]
@@ -39,12 +26,3 @@ pub mod common;
 pub mod gatii;
 pub mod gcnii;
 pub mod graphgps;
-#[cfg(test)]
-mod tests;
-
-pub use common::{
-    argmax, beta, cross_entropy, features, ffi, graph, init_params, link, normalize, sgd_step, softmax, workspace_len, ALPHA, Dims, Error,
-    Gradients, Graph, Input, Kind, LAMBDA, LinkGradients, LinkTask, Rng, Workspace,
-};
-pub use common::features::initial_matrix;
-pub use gatii::attention;

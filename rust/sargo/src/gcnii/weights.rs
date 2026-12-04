@@ -18,7 +18,7 @@
 use super::features::TypeVocab;
 use super::math::Rng;
 use super::model::{GcniiStar, ModelConfig};
-use graph_core::Kind;
+use super::engine::Kind;
 use std::fs;
 use std::path::Path;
 

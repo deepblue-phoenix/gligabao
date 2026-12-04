@@ -14,7 +14,7 @@
 
 use super::graph::Graph;
 use super::model::GcniiStar;
-use graph_core::link;
+use graph_core::common::link;
 use serde_json::{json, Value};
 
 /// How a pair of nodes is scored.

@@ -44,7 +44,7 @@ impl Graph {
             }))
             .collect();
         let mut val = vec![0.0f32; col.len()];
-        graph_core::normalize(&row_ptr, &col, &mut val);
+        graph_core::common::graph::normalize(&row_ptr, &col, &mut val);
         let rows = (0..n)
             .map(|i| (row_ptr[i] as usize..row_ptr[i + 1] as usize).map(|e| (col[e] as usize, val[e])).collect())
             .collect();

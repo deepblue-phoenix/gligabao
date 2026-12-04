@@ -1,6 +1,7 @@
 //! What the GCNII* model needs from `graph-core` besides the model, with the `Vec` conveniences of this crate.
 
-pub use graph_core::{argmax, cross_entropy, Rng};
+pub use graph_core::common::math::{argmax, cross_entropy};
+pub use graph_core::common::rng::Rng;
 
 /// A random permutation of `0..len` (Fisher-Yates).
 pub trait Permute {
@@ -18,7 +19,7 @@ impl Permute for Rng {
 /// Softmax of the logits.
 pub fn softmax(logits: &[f32]) -> Vec<f32> {
     let mut probs = logits.to_vec();
-    graph_core::softmax(&mut probs);
+    graph_core::common::math::softmax(&mut probs);
     probs
 }
 

@@ -11,7 +11,7 @@
 use super::graph::Graph;
 use std::collections::HashMap;
 
-pub use graph_core::features::BASE;
+pub use graph_core::common::features::BASE;
 
 /// Most node types kept in the vocabulary (the rest share the "unknown type" feature).
 pub const MAX_TYPES: usize = 32;
@@ -56,13 +56,13 @@ impl TypeVocab {
         BASE + self.types.len() + 1
     }
 
-    /// Initial matrix X of shape [width][n] (row-major), made by `graph_core::initial_matrix`.
+    /// Initial matrix X of shape [width][n] (row-major), made by `graph_core::common::features::initial_matrix`.
     pub fn initial_matrix(&self, g: &Graph) -> Vec<f32> {
         let unknown = self.types.len();
         let type_idx: Vec<usize> = g.types.iter().map(|t| self.types.iter().position(|k| k == t).unwrap_or(unknown)).collect();
         let degree: Vec<u32> = g.degree.iter().map(|&d| d as u32).collect();
         let mut x = vec![0.0; self.width() * g.n];
-        graph_core::initial_matrix(&degree, &type_idx, unknown, &mut x);
+        graph_core::common::features::initial_matrix(&degree, &type_idx, unknown, &mut x);
         x
     }
 }

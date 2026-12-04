@@ -1,5 +1,5 @@
 //! The CSR builder of the embedding guide (docs/graph_algo/graph-core-embedding.md): no allocation, edges unique, no self edges.
-use graph_core::Graph;
+use graph_core::common::graph::Graph;
 
 pub fn csr(n: usize, edges: &[(u32, u32)], row_ptr: &mut [u32], col: &mut [u32], val: &mut [f32]) {
     row_ptr.fill(0);
@@ -24,7 +24,7 @@ pub fn csr(n: usize, edges: &[(u32, u32)], row_ptr: &mut [u32], col: &mut [u32],
         put(a as usize, b);
         put(b as usize, a);
     }
-    graph_core::normalize(row_ptr, col, val);
+    graph_core::common::graph::normalize(row_ptr, col, val);
 }
 
 #[test]

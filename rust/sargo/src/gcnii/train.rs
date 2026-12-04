@@ -11,7 +11,7 @@ use super::graph::Graph;
 use super::metrics::{GradMap, GradStats, ProbeStats};
 use super::math::{argmax, cross_entropy, softmax, Permute, Rng};
 use super::model::{add_grads, GcniiStar, ModelConfig};
-use graph_core::Kind;
+use super::engine::Kind;
 use serde_json::json;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;

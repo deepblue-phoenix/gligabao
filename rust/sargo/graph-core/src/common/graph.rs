@@ -1,6 +1,6 @@
 //! The graph the model runs on: the renormalized adjacency Â = D^-1/2 (A+I) D^-1/2 in CSR form, in buffers of the caller.
 
-use crate::Error;
+use super::error::Error;
 use core::ops::Range;
 
 /// CSR adjacency of `n` nodes, **with the self loops**. Row `i` is `col[row_ptr[i]..row_ptr[i+1]]` (its neighbours and `i`
