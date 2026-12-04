@@ -1,6 +1,8 @@
 // Package buildinfo holds the version that is embedded into the binary at build time.
 //
-// The root package (gligabao.go) embeds the VERSION file and registers it here with Set, so that packages under
+// The version is the contents of the repo-root VERSION file. go:embed cannot reach outside the Go module (go/), so the
+// build stamps it with -ldflags "-X <this package>.stamped=<version>" (ops/build.py, Dockerfile). The root package
+// (gligabao.go) registers it here with Set, so that packages under
 // internal/ (the server, the CLI) can report it. A program embedding gligabao may also
 // register itself with SetApp; the server then reports both.
 package buildinfo
@@ -30,6 +32,20 @@ func CommitURL() string {
 		return RepoURL + "/commit/" + rev
 	}
 	return ""
+}
+
+// stamped is the version set by the linker (-X), see the package comment. Empty in an unstamped build (go run, go test).
+var stamped string
+
+// LocalVersion is reported by an unstamped build.
+const LocalVersion = "local"
+
+// Stamped returns the version stamped into the binary at build time, or LocalVersion if the build was not stamped.
+func Stamped() string {
+	if v := Parse(stamped); v != "" {
+		return v
+	}
+	return LocalVersion
 }
 
 var (

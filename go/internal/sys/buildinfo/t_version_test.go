@@ -6,9 +6,9 @@ import (
 )
 
 // The version rules (AGENTS.md) are enforced here: VERSION is semver, and CHANGELOG.md's newest entry is VERSION.
-// Both files live at the repo root (VERSION is embedded by the root package), two levels up from here.
+// Both files live at the repo root, four levels up from here.
 func TestVersionMatchesChangelog(t *testing.T) {
-	vb, err := os.ReadFile("../../../VERSION")
+	vb, err := os.ReadFile("../../../../VERSION")
 	if err != nil {
 		t.Fatal(err)
 	}

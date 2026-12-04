@@ -36,7 +36,7 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// version is set at build time by run_build.sh (-ldflags "-X main.version=$(cat VERSION)").
+// version is set at build time by run_build.sh (-ldflags "-X main.version=$(cat ../VERSION)").
 var version = ""
 
 const (
@@ -561,7 +561,7 @@ func readTopic(args []string,
 func versionString() string {
 	v := version
 	if v == "" {
-		v = "dev"
+		v = "local"
 	}
 	s := "gligabao_agent " + v
 	if c := buildinfo.Commit(); c != "" {

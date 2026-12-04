@@ -3,7 +3,13 @@
 All notable changes to gligabao are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0.0: a minor bump may break things).
 
-Newest entry first; its version must equal the contents of `go/VERSION` (checked by `go test`). See [AGENTS.md](AGENTS.md).
+Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
+
+## [0.261.1] - 2026-12-04
+
+### Changed
+
+- `VERSION` is back in the repo root (it is repo-wide, not part of the Go module). It is no longer embedded with `go:embed` (which cannot reach outside `go/`); the build stamps it into the server, agent and worker with `-ldflags -X` (`ops/build.py`, `Dockerfile`). A binary built without the stamp (`go run`, `go test`, an embedding program's own build) reports the version `local`. `AGENTS.md` and the docs say where the file lives.
 
 ## [0.261.0] - 2026-12-04
 

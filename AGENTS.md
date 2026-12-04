@@ -35,17 +35,19 @@ func newRun(ctx context.Context,
 
 ## Versioning and changelog (required for every change)
 
-This repo is versioned on its own (separately from `../gligabao_int`). The version lives in two files (`go/VERSION` and `CHANGELOG.md` at the repo root;
-`go/VERSION` is embedded into the binary at build time, see `go/gligabao.go`):
+This repo is versioned on its own (separately from `../gligabao_int`). The version lives in two files at the repo root:
+`VERSION` and `CHANGELOG.md`.
 
-- `go/VERSION`: the current semantic version, one line, no `v` prefix (e.g. `0.2.0`).
+**`VERSION` is repo-wide, not Go-specific.** It describes the whole repo (server, agent, worker, clients, packages), so it stays in the repo root, never in a subdirectory such as `go/`, even though the Go binaries report it. `go:embed` cannot reach outside `go/`, so the build stamps it with `-ldflags -X` (`ops/build.py`, `Dockerfile`; variable `buildinfo.stamped` in `go/internal/sys/buildinfo`); an unstamped build reports `local`. Any new build path that makes a Go binary must stamp it too. Do not create a second copy of it elsewhere, and do not treat it as belonging to the Go module.
+
+- `VERSION`: the current semantic version, one line, no `v` prefix (e.g. `0.2.0`).
 - `CHANGELOG.md`: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, newest entry first.
 
 With every change that is committed (code, config defaults, API, schema, build; not pure typo fixes in comments):
 
 1. Pick the new version (semver; while `0.x`): **minor** for new features, behaviour changes or anything breaking
    (API, DB schema, config, CLI flags); **patch** for bug fixes, refactors, docs and tests. Use `1.0.0` only when the user says so.
-2. Write the new `go/VERSION`.
+2. Write the new `VERSION` (at the repo root).
 3. Add a new section at the top of `CHANGELOG.md`, directly under the intro: `## [x.y.z] - YYYY-MM-DD` with
    `### Added` / `### Changed` / `### Fixed` / `### Removed` subsections as needed. Describe what changed for a
    user/operator in plain words (not the commit message). Never edit or reorder older entries.

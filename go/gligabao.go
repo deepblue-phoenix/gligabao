@@ -42,12 +42,6 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// VERSION is embedded at build time. It is edited with every change together with CHANGELOG.md, see AGENTS.md.
-// (go:embed cannot reach outside the package directory, which is why VERSION lives in this directory, the Go module root.)
-
-//go:embed VERSION
-var versionFile string
-
 // App describes the program that embeds gligabao, so that the server can report its version next to gligabao's.
 type App struct {
 	Name    string
@@ -58,14 +52,14 @@ type App struct {
 func init() {
 	buildinfo.Set(buildinfo.Component{
 		Name:    "gligabao",
-		Version: buildinfo.Parse(versionFile),
+		Version: buildinfo.Stamped(),
 		Commit:  buildinfo.Commit(),
 
 		CommitURL: buildinfo.CommitURL(),
 	})
 }
 
-// Version returns the version of gligabao (the contents of the VERSION file embedded at build time).
+// Version returns the version of gligabao (the contents of the repo-root VERSION file, stamped into the binary at build time; "local" if built without the stamp).
 func Version() string { return buildinfo.Library().Version }
 
 // Commit returns the git revision this binary was built from ("+dirty" if the tree had uncommitted changes), or ""

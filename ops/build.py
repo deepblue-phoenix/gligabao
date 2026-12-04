@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
+BUILDINFO_PKG = "github.com/deepblue-phoenix/gligabao/go/internal/sys/buildinfo"  # has the `stamped` version variable
 GO_DIR = ROOT / "go"  # the Go module (every `go` command runs from here)
 ADMIN_UI = ROOT / "admin_ui"  # the web UI sources; `npm run build` writes into ADMIN_UI_DIST
 ADMIN_UI_DIST = ADMIN_UI / "dist"  # the build output; build.mjs copies it to GO_ADMIN_UI_DIST
@@ -148,7 +149,7 @@ def target_from(os_name: str | None,
 
 
 def read_version() -> str:
-    return "".join((GO_DIR / "VERSION").read_text().split())
+    return "".join((ROOT / "VERSION").read_text().split())
 
 
 def go_env(target: Target,
@@ -170,8 +171,10 @@ def go_release_args(version: str,
                     out: Path,
                     package: str,
                     stamp_version: bool) -> list[str]:
-    """Stripped, reproducible-path build. The main package of the agent and worker take the version through -X."""
-    ldflags = "-s -w" + (f" -X main.version={version}" if stamp_version else "")
+    """Stripped, reproducible-path build. The version (repo-root VERSION) is stamped through -X: into main.version for
+    the agent and the worker, into the buildinfo package for the server."""
+    stamp = f" -X main.version={version}" if stamp_version else f" -X {BUILDINFO_PKG}.stamped={version}"
+    ldflags = "-s -w" + stamp
     return ["go", "build", "-tags", ESBUILD_TAG, "-trimpath", "-ldflags", ldflags, "-o", str(out), package]
 
 
@@ -274,13 +277,13 @@ def go_server_binary(target: Target,
                      out: Path,
                      release: bool,
                      version: str) -> None:
-    """The server (go/cmd/gligabao). Its version comes from the embedded VERSION file, so no -X is needed."""
+    """The server (go/cmd/gligabao). The repo-root VERSION is stamped with -X into the buildinfo package."""
     generate_esbuild()
     out.parent.mkdir(parents=True, exist_ok=True)
     cmd = (
         go_release_args(version, out, "./cmd/gligabao", stamp_version=False)
         if release
-        else ["go", "build", "-tags", ESBUILD_TAG, "-o", str(out), "./cmd/gligabao"]
+        else ["go", "build", "-tags", ESBUILD_TAG, "-ldflags", f"-X {BUILDINFO_PKG}.stamped={version}", "-o", str(out), "./cmd/gligabao"]
     )
     run(cmd, env=go_env(target, os.environ), cwd=GO_DIR)
 
@@ -299,7 +302,7 @@ def go_binaries(target: Target,
         f" (admin UI embedded: {str(admin_ui_enabled).lower()}, sargo embedded: {str(sargo_enabled).lower()})")
     print(f"Built ./build/gligabao{target.exe}{details}")
 
-    # The agent and the worker: pure Go, stripped, with the version from VERSION (they cannot embed it, VERSION is outside their package).
+    # The agent and the worker: pure Go, stripped, with the version from VERSION (go:embed cannot reach the repo-root VERSION).
     for name in ("gligabao_agent", "gligabao_worker"):
         out = BUILD_DIR / f"{name}{target.exe}"
         run(go_release_args(version, out, f"./cmd/{name}", stamp_version=True), env=go_env(target, os.environ), cwd=GO_DIR)
