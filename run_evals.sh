@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs a Go eval runner: the knowledge evals (internal/evals/knowledge/cmd, default) or the training evals (internal/evals/training/cmd).
+# Runs a Go eval runner: the knowledge evals (go/internal/evals/knowledge/cmd, default) or the training evals (go/internal/evals/training/cmd).
 # Usage: ./run_evals.sh [-t|--type knowledge|training] [-e|--eval name] [-v] [case-name ...]  (-h: help + eval list)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -24,8 +24,8 @@ Options:
   -e, --eval NAME    run only the cases of the eval NAME (see the list below)
   -v                 knowledge: show the input and output of every LLM call; training: show every question and answer
   -h, --help         show this help
-  (other options are passed to the runner: knowledge: -user (required: the owner of the defs and runs), -experiment, -experiment-desc, -models, -reasoning, -geo, -atif, -db, -commentary (on a failed case: ask whether to have an LLM diagnose it; needs a terminal), -commentary-model (go run ./internal/evals/knowledge/cmd -h);
-   training: -experiment, -experiment-desc, -model, -list-models, -db, -ml-sidecar, -batch-size, -judge-model, -max-tokens, -temperature (go run ./internal/evals/training/cmd -h))
+  (other options are passed to the runner: knowledge: -user (required: the owner of the defs and runs), -experiment, -experiment-desc, -models, -reasoning, -geo, -atif, -db, -commentary (on a failed case: ask whether to have an LLM diagnose it; needs a terminal), -commentary-model (go run ./go/internal/evals/knowledge/cmd -h);
+   training: -experiment, -experiment-desc, -model, -list-models, -db, -ml-sidecar, -batch-size, -judge-model, -max-tokens, -temperature (go run ./go/internal/evals/training/cmd -h))
 
 Case names restrict the run to those cases (combined with --eval, they must belong to that eval).
 
@@ -34,10 +34,10 @@ overrides it); -evals DIR (repeatable) overrides them.
 
 Knowledge evals (evals_knowledge_dirs):
 USAGE
-	go run ./internal/evals/knowledge/cmd -config "$CONFIG" -list-evals
+	go run ./go/internal/evals/knowledge/cmd -config "$CONFIG" -list-evals
 	echo
 	echo "Training evals (evals_training_dirs):"
-	go run ./internal/evals/training/cmd -config "$CONFIG" -list-evals
+	go run ./go/internal/evals/training/cmd -config "$CONFIG" -list-evals
 }
 
 kind=knowledge
@@ -124,13 +124,13 @@ start_ml_sidecar() {
 }
 
 case "$kind" in
-knowledge) go run ./internal/evals/knowledge/cmd -config "$CONFIG" ${args[@]+"${args[@]}"} ;;
+knowledge) go run ./go/internal/evals/knowledge/cmd -config "$CONFIG" ${args[@]+"${args[@]}"} ;;
 training)
 	start_ml_sidecar
 	# Not exec'd, so the trap can stop the ML sidecar. ML_SIDECAR_URL tells the runner where the ML sidecar is, unless -ml-sidecar does.
 	rc=0
 	ML_SIDECAR_URL="${ML_SIDECAR_URL:-http://${ML_SIDECAR_HOST:-127.0.0.1}:${ML_SIDECAR_PORT:-8787}}" \
-		go run ./internal/evals/training/cmd -config "$CONFIG" ${args[@]+"${args[@]}"} || rc=$?
+		go run ./go/internal/evals/training/cmd -config "$CONFIG" ${args[@]+"${args[@]}"} || rc=$?
 	exit "$rc"
 	;;
 *)

@@ -78,4 +78,4 @@ The classes an LLM gave to the graph of an artifact by the `classify_graph` stag
 
 ## Code
 
-`internal/memory/memory_gitexport` (the package writes git's loose objects itself: blobs, trees and commits, no git binary or library; `Write` takes an `Input` and a `Sink`, `DirSink` or `TarGzSink`), `memory.LoadGitExport` (reads a user's dataset into the `Input`), `internal/api/datasets` (`Git`, the handler) and `cli` (`dataset git`).
+`go/internal/memory/memory_gitexport` (the package writes git's loose objects itself: blobs, trees and commits, no git binary or library; `Write` takes an `Input` and a `Sink`, `DirSink` or `TarGzSink`), `memory.LoadGitExport` (reads a user's dataset into the `Input`), `go/internal/api/datasets` (`Git`, the handler) and `cli` (`dataset git`).

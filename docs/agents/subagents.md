@@ -4,7 +4,7 @@ An agent that runs the [investigative loop](deep-research-loop.md) (`loop = "inv
 
 Sub-agents belong to the investigative loop **only**. The model-driven sub-agents of the simple loop (the tools `spawn_subagent` and `wait_subagents`, the `[spawn]` table, roles) were removed in 0.189.0: a definition that still has `[spawn]` does not load (`spawn: sub-agents of the simple loop were removed; set loop = "investigative" and investigate.max_parallel ...`). An agent that needs parallel decomposition uses the investigative loop with `max_parallel` above 1. The agent itself (its loops, its web and knowledge-base tools) is in [deep-research-agent.md](../deep-research-agent.md); the job around it (runs, states, REST, CLI) is in [research.md](research.md).
 
-Code: `internal/agent_research/investigate_core/delegate.go` (the pure side: which questions go, the brief, the findings, the reducer), `internal/agent_research/investigate/delegate.go` (the fan-out and fan-in of the loop), `internal/agent_research/workers.go` (starting a worker as a run, the limits) and `internal/agent/findings.go` (the `submit_findings` tool); the prompt of a worker is `internal/agent/prompts/worker.md`.
+Code: `go/internal/agent_research/investigate_core/delegate.go` (the pure side: which questions go, the brief, the findings, the reducer), `go/internal/agent_research/investigate/delegate.go` (the fan-out and fan-in of the loop), `go/internal/agent_research/workers.go` (starting a worker as a run, the limits) and `go/internal/agent/findings.go` (the `submit_findings` tool); the prompt of a worker is `go/internal/agent/prompts/worker.md`.
 
 It is **off by default**: `max_parallel` is 1, and then nothing changes. The [limits](#limits) bound what it can cost.
 

@@ -3,7 +3,14 @@
 All notable changes to gligabao are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0.0: a minor bump may break things).
 
-Newest entry first; its version must equal the contents of `VERSION` (checked by `go test`). See [AGENTS.md](AGENTS.md).
+Newest entry first; its version must equal the contents of `go/VERSION` (checked by `go test`). See [AGENTS.md](AGENTS.md).
+
+## [0.261.0] - 2026-12-04
+
+### Changed
+
+- **All the Go code moved into the `go/` directory** (the repo also holds Rust, Python and TypeScript code). **Breaking for programs that embed gligabao:** the Go module is now `github.com/deepblue-phoenix/gligabao/go`, so the import paths are `github.com/deepblue-phoenix/gligabao/go`, `.../go/gbruntime`, `.../go/monitoring` and so on (the package names are unchanged). `go.mod`, `go.sum` and `VERSION` are now in `go/`; `CHANGELOG.md` stays at the root. A `go.work` at the root keeps `go build ./go/...` working from there.
+- The embedded assets moved with it: the admin UI is still built into `admin_ui/dist`, and the build copies it into `go/adminui/dist`, which the package `go/adminui` embeds (was `admin_ui/embed.go`; `go:embed` cannot reach outside `go/`), and the embedded sargo (config and binary) is the package `go/sargoembed` (was `rust/sargo`); `ops/build.py sargo --embed` copies the binary and `rust/sargo/config.toml` there. The build scripts, the Dockerfiles and the docs follow the new paths.
 
 ## [0.260.1] - 2026-12-03
 

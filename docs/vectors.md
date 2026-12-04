@@ -1,6 +1,6 @@
 # Vector storage
 
-Embeddings live in a vector store (`internal/db/vector`), selected with `vector_store` in `gligabao.toml`. It is separate from the main database (`db_backend`) and isolates vectors by dataset (see [Datasets](#datasets)). The `Store` interface has `Upsert`, `Query`, `Delete` and `DeleteAll`; `remember` writes entity, edge, chunk and summary embeddings to it (see [What `remember` writes](#what-remember-writes)); `query` searches all four indexes with the embedding of the question (see [What `query` reads](#what-query-reads)).
+Embeddings live in a vector store (`go/internal/db/vector`), selected with `vector_store` in `gligabao.toml`. It is separate from the main database (`db_backend`) and isolates vectors by dataset (see [Datasets](#datasets)). The `Store` interface has `Upsert`, `Query`, `Delete` and `DeleteAll`; `remember` writes entity, edge, chunk and summary embeddings to it (see [What `remember` writes](#what-remember-writes)); `query` searches all four indexes with the embedding of the question (see [What `query` reads](#what-query-reads)).
 
 | `vector_store` | Backend | Needs |
 |---|---|---|

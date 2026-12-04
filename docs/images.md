@@ -4,7 +4,7 @@
 
 The model also describes what the image shows and how its parts relate (the links of a graph or diagram, what a plot or chart says). That **description** is then remembered as a text artifact (kind `knowledge`) by the text pipeline, so the graph of the image (entities, edges, vectors, sessions) is extracted and stored like that of any text, and `query` sees it. See [The description stage runs the text pipeline](#the-description-stage-runs-the-text-pipeline).
 
-Code: `internal/memory/memory_image/image.go` (`RememberImage`, `ExtractImage`, `ResolveImage`, `LoadImage`, `MaxImageBytes`), `internal/memory/memory_image/image_prompts.go` (the prompt), `internal/api/remember/remember.go` (the handler `rememberImage`), `internal/db/imagestore/` (the files: `fs.go`, `s3.go`), `internal/db/graph/{sqlite,postgres}/db_image.go` (SQL), `internal/llm/ai.go` (the `Image` type sent to the model), `internal/api/admin/admin.go` (the admin statistics) and `admin_ui/src/{image,imagestats}.ts` (the admin UI).
+Code: `go/internal/memory/memory_image/image.go` (`RememberImage`, `ExtractImage`, `ResolveImage`, `LoadImage`, `MaxImageBytes`), `go/internal/memory/memory_image/image_prompts.go` (the prompt), `go/internal/api/remember/remember.go` (the handler `rememberImage`), `go/internal/db/imagestore/` (the files: `fs.go`, `s3.go`), `go/internal/db/graph/{sqlite,postgres}/db_image.go` (SQL), `go/internal/llm/ai.go` (the `Image` type sent to the model), `go/internal/api/admin/admin.go` (the admin statistics) and `admin_ui/src/{image,imagestats}.ts` (the admin UI).
 
 ## Request
 
@@ -146,7 +146,7 @@ Image bytes are never stored in the database. They are files in the image direct
 
 Instead of a directory the files can go to an **Amazon S3 bucket**: set `image_store = "s3"` and `image_s3_bucket` in the config file (optional: `image_s3_region`, `image_s3_prefix`, the "subdirectory" of the bucket so deployments can share one, and `image_s3_endpoint` for S3-compatible servers such as MinIO or LocalStack). The environment variables `IMAGE_STORE`, `IMAGE_S3_BUCKET`, `IMAGE_S3_REGION`, `IMAGE_S3_PREFIX` and `IMAGE_S3_ENDPOINT` set the same (the file wins). The bucket must exist; credentials come from the standard AWS chain, never from the config file. In S3 every user has a directory of their own: the objects are `<prefix>/<user id>/<dataset id>/<sha256>.<ext>` (the user id is URL-encoded into one path segment). `path` in the database is the part after the user, the same relative path as in the file system store, so switching the store only needs the files to be copied (S3: into the user's directory). **Access control:** every store operation names its owner (the user of the request) and the S3 store builds the key itself from the owner and a cleaned path, so a user can only read, write or delete inside their own directory (`..`, absolute paths and ids with `/` cannot reach another one). Listing all users' images is for operators only (admin statistics, export). The application enforces this; to enforce it in AWS too, limit the credentials with an IAM policy on the bucket prefix. `--image-dir` is not used with S3. The admin image statistics, the database export and the research import use the configured store too.
 
-All code reads and writes images through the `imagestore.Store` interface (`internal/db/imagestore`: `Put`, `Read` and `Remove`, each with the owner user id, and `List`; implementations `FS` and `S3`), kept in `db.DB.ImageStore`. In Go, `memory_image.WithImageStore(store)` sets it for one call.
+All code reads and writes images through the `imagestore.Store` interface (`go/internal/db/imagestore`: `Put`, `Read` and `Remove`, each with the owner user id, and `List`; implementations `FS` and `S3`), kept in `db.DB.ImageStore`. In Go, `memory_image.WithImageStore(store)` sets it for one call.
 
 A file is `<dataset id>/<sha256>.<ext>` (`jpg`, `png`, `gif` or `webp`) inside it, and `gb_image_artifacts.path` holds that relative path, so the directory can be moved. The name is the SHA-256 of the content, which is also how a repeated image is recognised (see [Repeated images](#repeated-images)). The file is written first (atomically, via a temporary file and a rename) and the rows after; if storing the rows fails, a file that this call created is removed again. Only a crash between the two steps can leave a file that no row tracks. With PostgreSQL the files still go to the local directory, so the directory must be on storage the server keeps (a volume, in the container).
 
@@ -154,7 +154,7 @@ A file is `<dataset id>/<sha256>.<ext>` (`jpg`, `png`, `gif` or `webp`) inside i
 
 ## Schema
 
-Created on startup in the same database as the other tables (`internal/db/graph/{sqlite,postgres}/sql/schema.sql`).
+Created on startup in the same database as the other tables (`go/internal/db/graph/{sqlite,postgres}/sql/schema.sql`).
 
 | Table | Columns |
 | ----- | ------- |
@@ -172,7 +172,7 @@ Go access, in package `graph`: `InsertImage`, `ListImageArtifacts`, `GetImageArt
 The admin UI (`admin_ui/src/`) has two image parts:
 
 - **Remember an image** (`image.ts`, `initImageOverlay`): paste an image anywhere on the page and it opens as an overlay. "Remember" posts it to `POST ../remember` (the endpoint above) with the user and dataset last used in the UI, and shows the result next to the image (theme, title, text blocks, cache state, tokens and cost), with a spinner while it waits. Images over `MaxImageBytes` or of another type are refused in the browser.
-- **Image statistics** (`imagestats.ts`, `initImageStats`): loads `GET /admin/api/images[?db=<name>]` (`ImagesOf` in `internal/api/admin/admin.go`) and shows the counts and sizes of the image artifacts and extractions, grouped by media type and theme. The response also has `disk`, when the image directory is known: `missing` counts artifacts whose file is not in the directory and `untracked` counts files that no artifact points to (for example left by a crash). It is read from the configured store (the directory, or S3).
+- **Image statistics** (`imagestats.ts`, `initImageStats`): loads `GET /admin/api/images[?db=<name>]` (`ImagesOf` in `go/internal/api/admin/admin.go`) and shows the counts and sizes of the image artifacts and extractions, grouped by media type and theme. The response also has `disk`, when the image directory is known: `missing` counts artifacts whose file is not in the directory and `untracked` counts files that no artifact points to (for example left by a crash). It is read from the configured store (the directory, or S3).
 
 ## Limitations
 

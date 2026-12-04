@@ -2,7 +2,7 @@
 
 `POST /v1/gb/remember` can enrich what it remembers with the **latest world events** about the key entities of the text. With `"web_search": true`, after the text is stored as usual, the pipeline searches the web for the entities the text is about, and remembers what it finds: each result is an [artifact](artifacts.md) of its own, of kind `web_search`, and the entities and facts it mentions are stored in the graph like any other. The request, the response and the rest of the pipeline are in [remember/remember.md](remember/remember.md).
 
-Code: `internal/memory/memory_remember/remember_websearch.go` (the stage), `internal/llm/websearch.go` (the Anthropic call), `internal/db/graph/` (the artifact).
+Code: `go/internal/memory/memory_remember/remember_websearch.go` (the stage), `go/internal/llm/websearch.go` (the Anthropic call), `go/internal/db/graph/` (the artifact).
 
 ## When it is available
 
@@ -105,7 +105,7 @@ res.WebSearches
 
 ## Eval
 
-The eval `build/evals_knowledge/web_search.json` has one case, `web_search_companies`: it remembers a text about three big companies (Apple, Microsoft and Nvidia) with `"web_search": true`, then checks that the facts of the text are stored, that `query` still answers from it, and (`expect_web_searches`) that at least one `web_search` artifact was stored, each with its query, text, a parent artifact in the dataset and entities of its own. It calls the real web search, so it needs `ANTHROPIC_API_KEY` with web search enabled and costs a few cents: `./run_evals.sh web_search_companies`. See [`internal/evals/README.md`](../internal/evals/README.md).
+The eval `build/evals_knowledge/web_search.json` has one case, `web_search_companies`: it remembers a text about three big companies (Apple, Microsoft and Nvidia) with `"web_search": true`, then checks that the facts of the text are stored, that `query` still answers from it, and (`expect_web_searches`) that at least one `web_search` artifact was stored, each with its query, text, a parent artifact in the dataset and entities of its own. It calls the real web search, so it needs `ANTHROPIC_API_KEY` with web search enabled and costs a few cents: `./run_evals.sh web_search_companies`. See [`go/internal/evals/README.md`](../internal/evals/README.md).
 
 ## Admin UI
 

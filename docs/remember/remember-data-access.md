@@ -1,6 +1,6 @@
 # Remember: reads and writes
 
-What the [remember](remember.md) pipeline reads from and writes to the relational/graph database and the [vector store](../vectors.md), stage by stage. The stages are those of `rememberPipeline` (`internal/memory/memory_remember/remember_pipeline.go`, see [pipeline.md](../pipeline.md)).
+What the [remember](remember.md) pipeline reads from and writes to the relational/graph database and the [vector store](../vectors.md), stage by stage. The stages are those of `rememberPipeline` (`go/internal/memory/memory_remember/remember_pipeline.go`, see [pipeline.md](../pipeline.md)).
 
 **In short:** remember is mostly a writer, but it is not insert-only. Before it stores anything it **reads** the facts already stored (by name in the graph, and by similarity in the vector store) so that the LLM can decide which new facts repeat or contradict old ones. Its store step also looks up existing entities, so it upserts instead of duplicating. The query side of the pipeline is only used by `load_candidates`; every other read is a lookup that keeps the writes idempotent or avoids repeated work.
 
@@ -106,9 +106,9 @@ For a document, the parent artifact is stored first (`storeParent`, its own tran
 
 | Path | What |
 |---|---|
-| `internal/memory/memory_remember/remember_pipeline.go` | the stages |
-| `internal/memory/memory_remember/remember_vectors.go` | `loadCandidates`, `findSimilarEntities`, `prepareVectors`, `pendingVectors.write` |
-| `internal/memory/memory_remember/remember.go` | `store` (the transaction) |
-| `internal/memory/memory_temporal/{candidates,store}.go` | `LoadCandidates`, `StoreEdges` |
-| `internal/memory/memory_core/in_context.go` | `CountInContext` |
-| `internal/db/graph/` | `LoadCandidateEdges`, `Tx` (`FindEntityID`, `UpsertEntity`, `InsertEdge`, ...) |
+| `go/internal/memory/memory_remember/remember_pipeline.go` | the stages |
+| `go/internal/memory/memory_remember/remember_vectors.go` | `loadCandidates`, `findSimilarEntities`, `prepareVectors`, `pendingVectors.write` |
+| `go/internal/memory/memory_remember/remember.go` | `store` (the transaction) |
+| `go/internal/memory/memory_temporal/{candidates,store}.go` | `LoadCandidates`, `StoreEdges` |
+| `go/internal/memory/memory_core/in_context.go` | `CountInContext` |
+| `go/internal/db/graph/` | `LoadCandidateEdges`, `Tx` (`FindEntityID`, `UpsertEntity`, `InsertEdge`, ...) |

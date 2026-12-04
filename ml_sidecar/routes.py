@@ -1,4 +1,4 @@
-"""The ML sidecar's REST API. This table is the contract with the Go server (internal/sys/ml_sidecar/); each route is answered by
+"""The ML sidecar's REST API. This table is the contract with the Go server (go/internal/sys/ml_sidecar/); each route is answered by
 the configured backend (see backends/), so the Go side never learns what runs behind it."""
 import logging
 

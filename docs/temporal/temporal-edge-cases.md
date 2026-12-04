@@ -2,7 +2,7 @@
 
 The rules `remember` follows for the dates of facts, in one place. The model (event time and system time, the pipeline, the invalidation rule) is in [temporal.md](temporal.md); this page lists the special cases and what happens in each.
 
-Code: `Extract` in `internal/memory/memory_remember/remember.go` (the prompt in `prompts_remember.go`, `entitySystemPrompt`), and in `internal/memory/memory_temporal`: `FixSpan` and `ApplyReference` (`span.go`), `ResolveEdges` with the resolve prompt (`temporal.go`, `prompts.go`), `StoreEdges` and `contradict` (`store.go`).
+Code: `Extract` in `go/internal/memory/memory_remember/remember.go` (the prompt in `prompts_remember.go`, `entitySystemPrompt`), and in `go/internal/memory/memory_temporal`: `FixSpan` and `ApplyReference` (`span.go`), `ResolveEdges` with the resolve prompt (`temporal.go`, `prompts.go`), `StoreEdges` and `contradict` (`store.go`).
 
 Terms: a fact is **live** while it has no `invalid_at` and no `expired_at`; it **ended** when it has an `invalid_at` (the text said so); it is **superseded** when it has an `expired_at` (a later fact closed it).
 

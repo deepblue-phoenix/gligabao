@@ -2,7 +2,7 @@
 
 A text that is larger than one chunk is a document: `POST /v1/gb/remember` does not extract it in one piece, it cuts it into overlapping chunks and processes each chunk on its own. This page describes how the text is cut, what is stored, and how it is embedded. The request and response are in [remember/remember.md](remember/remember.md). Each chunk is also [summarized](#chunk-summaries), and the summary is stored and embedded as an artifact of its own.
 
-Code: `internal/memory/memory_chunk` (the chunker), `internal/memory/memory_remember/remember_pipeline.go` (the pipeline, with the document stages) and `remember_chunks.go` (the chunk results).
+Code: `go/internal/memory/memory_chunk` (the chunker), `go/internal/memory/memory_remember/remember_pipeline.go` (the pipeline, with the document stages) and `remember_chunks.go` (the chunk results).
 
 ## When a text is chunked
 
@@ -56,7 +56,7 @@ Failure after step 4: the transaction of a chunk cannot span the whole document 
 
 ## Chunk summaries
 
-Every chunk is summarized by an LLM call of its own (the `summarize_chunk` stage, `summarizeChunk` in `internal/memory/memory_remember/remember_summaries.go`). The model is asked for a faithful two-to-four sentence summary of the chunk, in plain prose, that names the people, organizations, places and dates that matter, keeps figures exact and adds nothing from outside the chunk (at most 512 output tokens). It sees the chunk only, not the rest of the document. The calls are made with the extractions, before anything is written, so a failure (an LLM error, an empty or truncated summary) stores nothing; and each is recorded as an inference in `gb_inferences` like the other calls.
+Every chunk is summarized by an LLM call of its own (the `summarize_chunk` stage, `summarizeChunk` in `go/internal/memory/memory_remember/remember_summaries.go`). The model is asked for a faithful two-to-four sentence summary of the chunk, in plain prose, that names the people, organizations, places and dates that matter, keeps figures exact and adds nothing from outside the chunk (at most 512 output tokens). It sees the chunk only, not the rest of the document. The calls are made with the extractions, before anything is written, so a failure (an LLM error, an empty or truncated summary) stores nothing; and each is recorded as an inference in `gb_inferences` like the other calls.
 
 **A summary is an artifact of its own.** It is a row of `gb_artifacts`, stored in the same transaction as the chunk:
 

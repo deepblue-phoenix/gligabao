@@ -253,7 +253,7 @@ Indexes: `artifact_id`, `ontology_id`, (`dataset_id`, `created_at`).
 
 ### Extraction schema
 
-`CompiledOntology.ExtractionJSON()` (`internal/memory/memory_ontology/ontospec`) compiles the ontology into a JSON Schema (draft 2020-12) of the extraction output: `entities` is an array of `anyOf` branches, one per class (`type` a `const`, the properties of the class and its ancestors with their `enum` and `pattern`, `required`, `additionalProperties: false`), and `edges` one per relation (`relation` a `const`, its properties, and `valid_at` / `invalid_at` if it is `temporal`). The domain and range cannot be written in JSON Schema: they are in the description of the branch and checked by the grounding.
+`CompiledOntology.ExtractionJSON()` (`go/internal/memory/memory_ontology/ontospec`) compiles the ontology into a JSON Schema (draft 2020-12) of the extraction output: `entities` is an array of `anyOf` branches, one per class (`type` a `const`, the properties of the class and its ancestors with their `enum` and `pattern`, `required`, `additionalProperties: false`), and `edges` one per relation (`relation` a `const`, its properties, and `valid_at` / `invalid_at` if it is `temporal`). The domain and range cannot be written in JSON Schema: they are in the description of the branch and checked by the grounding.
 
 ## Versions, storage and hot swap
 

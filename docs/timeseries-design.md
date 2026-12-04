@@ -94,7 +94,7 @@ Additions to the `remember` request:
 
 ### The fetch stage
 
-Modelled on `internal/memory/memory_remember/remember_websearch.go`:
+Modelled on `go/internal/memory/memory_remember/remember_websearch.go`:
 
 1. **Pick key entities**, reusing the web-search heuristic: skip `concept`, rank by number of edges of the call, cap at about 3.
 2. **Resolve**: ask each requested provider whether it supports the entity and which series it maps to.
@@ -189,9 +189,9 @@ Only the derived `series_observation` artifacts are built; embedding the series 
 
 Files to add, following the existing layout (v3 added `memory_remember/remember_observations.go` and `memory_timeseries/observation.go`):
 
-- `internal/memory/memory_timeseries/` (parse, anchor, stats, fetch)
-- `internal/db/graph/{sqlite,postgres}/db_timeseries.go`
-- `internal/api/timeseries/`
+- `go/internal/memory/memory_timeseries/` (parse, anchor, stats, fetch)
+- `go/internal/db/graph/{sqlite,postgres}/db_timeseries.go`
+- `go/internal/api/timeseries/`
 - `docs/timeseries.md`
 
 ## Risks and open questions

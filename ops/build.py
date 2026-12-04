@@ -12,7 +12,7 @@ There is one pipeline per platform (build_linux, build_macos, build_windows). Ea
 
   1. the admin UI (npm, embedded into the server binary),
   2. sargo, the Rust model router (cargo), optionally embedded into the server binary,
-  3. the parsers of esbuild and typescript-go (generate_esbuild: `go run` of the two gen_* tools in internal/memory/memory_code, needed by every Go build below),
+  3. the parsers of esbuild and typescript-go (generate_esbuild: `go run` of the two gen_* tools in go/internal/memory/memory_code, needed by every Go build below),
   4. the Go binaries: build/gligabao (server), build/gligabao_agent, build/gligabao_worker, and always
      build/gligabao_agent_linux_amd64 (baked into the Modal app by the ML sidecar).
 
@@ -45,16 +45,20 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
-ADMIN_UI = ROOT / "admin_ui"
+GO_DIR = ROOT / "go"  # the Go module (every `go` command runs from here)
+ADMIN_UI = ROOT / "admin_ui"  # the web UI sources; `npm run build` writes into ADMIN_UI_DIST
+ADMIN_UI_DIST = ADMIN_UI / "dist"  # the build output; build.mjs copies it to GO_ADMIN_UI_DIST
+GO_ADMIN_UI_DIST = GO_DIR / "adminui" / "dist"  # the copy embedded by go/adminui/embed.go (go:embed cannot reach outside go/)
 SARGO_DIR = ROOT / "rust" / "sargo"
-SARGO_BIN_DIR = SARGO_DIR / "bin"  # embedded by rust/sargo/embed.go
+SARGO_EMBED_DIR = GO_DIR / "sargoembed"  # embeds sargo's default config (a copy of rust/sargo/config.toml) and the binary
+SARGO_BIN_DIR = SARGO_EMBED_DIR / "bin"  # embedded by go/sargoembed/embed.go
 BUILD_DIR = ROOT / "build"
 
 OSES = ("linux", "darwin", "windows")
 ARCHES = ("amd64", "arm64")
 
-# The Go build tag that compiles the TypeScript/JavaScript code extraction (internal/memory/memory_code/typescript.go). It imports
-# internal/memory/memory_code/esparser and tsparser, copies of the parsers of esbuild and typescript-go that are NOT in git (about 6 MB of third party code that would sit
+# The Go build tag that compiles the TypeScript/JavaScript code extraction (go/internal/memory/memory_code/typescript.go). It imports
+# go/internal/memory/memory_code/esparser and tsparser, copies of the parsers of esbuild and typescript-go that are NOT in git (about 6 MB of third party code that would sit
 # in the history for good): they are made by gen_esbuild and gen_tsgo, so generate_esbuild() must run before any Go build that passes the tag. Without the
 # tag the code compiles with no generate step (a stub reports TypeScript as unsupported), which is what plain `go build` / `go get` give.
 # Every Go build made by this file passes the tag, so the binaries it makes (and ops/pypi.py's) always support TypeScript. A build of
@@ -144,7 +148,7 @@ def target_from(os_name: str | None,
 
 
 def read_version() -> str:
-    return "".join((ROOT / "VERSION").read_text().split())
+    return "".join((GO_DIR / "VERSION").read_text().split())
 
 
 def go_env(target: Target,
@@ -153,13 +157,13 @@ def go_env(target: Target,
 
 
 def generate_esbuild() -> None:
-    """Makes internal/memory/memory_code/esparser and tsparser (the copies of the parsers of esbuild and typescript-go; see ESBUILD_TAG). Quick when they are up to date.
+    """Makes go/internal/memory/memory_code/esparser and tsparser (the copies of the parsers of esbuild and typescript-go; see ESBUILD_TAG). Quick when they are up to date.
 
-    It runs `go` from ROOT: the copy always lands in this repo, also when the build that needs it is the one of gligabao_int.
+    It runs `go` from GO_DIR: the copy always lands in this repo, also when the build that needs it is the one of gligabao_int.
     """
     require_tool("go", "Install Go (https://go.dev/dl).")
     for package in ESBUILD_GEN_PACKAGES:
-        run(["go", "run", package], cwd=ROOT)
+        run(["go", "run", package], cwd=GO_DIR)
 
 
 def go_release_args(version: str,
@@ -226,9 +230,10 @@ def clear_dir(path: Path) -> None:
 
 
 def build_admin_ui(enabled: bool) -> None:
-    """Builds admin_ui/dist, which the Go build embeds; when disabled, drops stale artifacts so they are not embedded."""
+    """Builds admin_ui/dist (build.mjs also copies it to go/adminui/dist), which the Go build embeds; when disabled, drops stale artifacts so they are not embedded."""
     if not enabled:
-        clear_dir(ADMIN_UI / "dist")
+        clear_dir(ADMIN_UI_DIST)
+        clear_dir(GO_ADMIN_UI_DIST)
         return
     require_tool("npm", "Install Node.js (https://nodejs.org) or pass --no-admin-ui.")
     if not (ADMIN_UI / "node_modules").is_dir():
@@ -256,7 +261,8 @@ def ensure_cargo(env: Mapping[str, str]) -> None:
 def embed_sargo(binary: Path) -> None:
     SARGO_BIN_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(binary, SARGO_BIN_DIR / "sargo")  # the name embed.go expects, on every OS
-    print("copied to rust/sargo/bin/sargo (embedded by the next go build)")
+    shutil.copyfile(SARGO_DIR / "config.toml", SARGO_EMBED_DIR / "config.toml")  # the default config embedded next to it
+    print("copied to go/sargoembed/bin/sargo (embedded by the next go build)")
 
 
 def drop_embedded_sargo() -> None:
@@ -268,7 +274,7 @@ def go_server_binary(target: Target,
                      out: Path,
                      release: bool,
                      version: str) -> None:
-    """The server (cmd/gligabao). Its version comes from the embedded VERSION file, so no -X is needed."""
+    """The server (go/cmd/gligabao). Its version comes from the embedded VERSION file, so no -X is needed."""
     generate_esbuild()
     out.parent.mkdir(parents=True, exist_ok=True)
     cmd = (
@@ -276,7 +282,7 @@ def go_server_binary(target: Target,
         if release
         else ["go", "build", "-tags", ESBUILD_TAG, "-o", str(out), "./cmd/gligabao"]
     )
-    run(cmd, env=go_env(target, os.environ))
+    run(cmd, env=go_env(target, os.environ), cwd=GO_DIR)
 
 
 def go_binaries(target: Target,
@@ -296,13 +302,13 @@ def go_binaries(target: Target,
     # The agent and the worker: pure Go, stripped, with the version from VERSION (they cannot embed it, VERSION is outside their package).
     for name in ("gligabao_agent", "gligabao_worker"):
         out = BUILD_DIR / f"{name}{target.exe}"
-        run(go_release_args(version, out, f"./cmd/{name}", stamp_version=True), env=go_env(target, os.environ))
+        run(go_release_args(version, out, f"./cmd/{name}", stamp_version=True), env=go_env(target, os.environ), cwd=GO_DIR)
         print(f"Built ./build/{out.name}")
 
     # The same agent for the Modal containers (Linux, x86-64), whatever this machine is.
     modal = Target(os="linux", arch="amd64")
     out = BUILD_DIR / "gligabao_agent_linux_amd64"
-    run(go_release_args(version, out, "./cmd/gligabao_agent", stamp_version=True), env=go_env(modal, os.environ))
+    run(go_release_args(version, out, "./cmd/gligabao_agent", stamp_version=True), env=go_env(modal, os.environ), cwd=GO_DIR)
     print(f"Built ./build/{out.name}")
 
 
@@ -456,13 +462,13 @@ def make_parser() -> argparse.ArgumentParser:
     add_ui_arg(all_cmd)
     all_cmd.add_argument("--sargo", action="store_true", default=None, help="build sargo statically and embed it (or BUILD_SARGO=true)")
 
-    ui_cmd = commands.add_parser("admin-ui", help="build admin_ui/dist")
+    ui_cmd = commands.add_parser("admin-ui", help="build admin_ui/dist and copy it to go/adminui/dist")
     add_ui_arg(ui_cmd)
 
     sargo_cmd = commands.add_parser("sargo", help="build sargo (Rust)")
     add_target_args(sargo_cmd)
     sargo_cmd.add_argument("--static", action="store_true", help="statically linked build for --os/--arch (Linux: musl)")
-    sargo_cmd.add_argument("--embed", action="store_true", help="implies --static, then copy to rust/sargo/bin/sargo for the Go build")
+    sargo_cmd.add_argument("--embed", action="store_true", help="implies --static, then copy to go/sargoembed/bin/sargo for the Go build")
 
     commands.add_parser("esbuild", help="generate the parsers of esbuild and typescript-go that the build tag 'tsjs_css' needs (no build)")
 

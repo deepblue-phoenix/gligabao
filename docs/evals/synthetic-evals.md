@@ -4,7 +4,7 @@ A **synthetic eval** is a knowledge eval whose cases an LLM writes, from a **def
 
 A synthetic eval is otherwise an ordinary [user eval](user-evals.md): its cases are in the user's eval file (`evals/<user>/<name>.json`), its def and case defs are in `gb_eval_defs` / `gb_case_defs` with the type `knowledge`, and it runs, is listed, and is deleted like any other (`POST /v1/gb/evals/{name}/runs`, `DELETE /v1/gb/evals/{name}`, ...). It differs by its **origin**: `human` (written by the user) or `synthetic`. The origin is not a `core.Type`: the type is that of the cases (which runner executes them), the origin says who wrote them. An eval def is synthetic when it has a row in `gb_synth_defs`.
 
-The code is `internal/evals/synth` (prompts, parsing, the generator, the `Manager`), `internal/evals/db/reads_synth.go` (the tables), `internal/api/evals/synth.go` (the routes), the types in `internal/evals/core/synth.go`.
+The code is `go/internal/evals/synth` (prompts, parsing, the generator, the `Manager`), `go/internal/evals/db/reads_synth.go` (the tables), `go/internal/api/evals/synth.go` (the routes), the types in `go/internal/evals/core/synth.go`.
 
 ## The definition
 
@@ -56,4 +56,4 @@ All routes are under `/v1/gb/evals` and use the same `gb-user-id` rule as the ot
 
 ## Database
 
-Four tables next to the eval ones, in `internal/evals/db/{sqlite,postgres}/sql/schema.sql`: `gb_synth_defs` (the current definition and `version`, keyed by the eval def), `gb_synth_def_versions` (every version), `gb_synth_generations` (the runs of the generator; a unique partial index keeps one active per eval) and `gb_synth_cases` (provenance by case name). They hang off the eval def with `ON DELETE CASCADE` and the same owner check (`(eval_def_id, user_id)`). The universal eval tables do not change. See [../listings/db-tables.md](../listings/db-tables.md).
+Four tables next to the eval ones, in `go/internal/evals/db/{sqlite,postgres}/sql/schema.sql`: `gb_synth_defs` (the current definition and `version`, keyed by the eval def), `gb_synth_def_versions` (every version), `gb_synth_generations` (the runs of the generator; a unique partial index keeps one active per eval) and `gb_synth_cases` (provenance by case name). They hang off the eval def with `ON DELETE CASCADE` and the same owner check (`(eval_def_id, user_id)`). The universal eval tables do not change. See [../listings/db-tables.md](../listings/db-tables.md).

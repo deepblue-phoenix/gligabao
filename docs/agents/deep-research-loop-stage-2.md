@@ -20,7 +20,7 @@ The simple loop stays as it is and stays the default. `loop = "simple"` behaves 
 ## Depends on
 
 - Stage 1 is complete: the pure core, the tables, the store, the effect executor, the tool registry, the notes file and the limits struct.
-- The existing research runtime (`internal/agent_research/researcher.go`, the model call path, the cost accounting, the trajectory writer). Read them before writing the loop; the investigative loop reuses the model call and the accounting, it does not copy them.
+- The existing research runtime (`go/internal/agent_research/researcher.go`, the model call path, the cost accounting, the trajectory writer). Read them before writing the loop; the investigative loop reuses the model call and the accounting, it does not copy them.
 
 ## Out of scope for this stage
 
@@ -41,14 +41,14 @@ The simple loop stays as it is and stays the default. `loop = "simple"` behaves 
 
 | Path | Content |
 | ---- | ------- |
-| `internal/agent_research/investigate/loop_state.go` | the pure loop state: phase, turn count, budgets used, stop reason, the window of recent turns, the uncommitted results |
-| `internal/agent_research/investigate/prompt.go` | the pure turn builder: system prompt, tool definitions for the phase, task, notes, frontier summary, the last `keep_turns` turns, the reminders |
-| `internal/agent_research/investigate/evict.go` | the pure eviction rule (what may be dropped, what must stay) |
-| `internal/agent_research/investigate/gates.go` | the pure exploration gate and finalization gate |
-| `internal/agent_research/investigate/breakers.go` | the pure breaker check and the reserve arithmetic |
-| `internal/agent_research/investigate/loop.go` | the effect layer: runs the cycle, calls the model, runs tools, executes effects |
-| `internal/agent_research/investigate/` (new tool files) | `finish_exploration` and `finalize_report` tool specs and handlers |
-| `internal/agent_research/` | wiring: choose the loop from the agent definition / run options; the trajectory and the state rows |
+| `go/internal/agent_research/investigate/loop_state.go` | the pure loop state: phase, turn count, budgets used, stop reason, the window of recent turns, the uncommitted results |
+| `go/internal/agent_research/investigate/prompt.go` | the pure turn builder: system prompt, tool definitions for the phase, task, notes, frontier summary, the last `keep_turns` turns, the reminders |
+| `go/internal/agent_research/investigate/evict.go` | the pure eviction rule (what may be dropped, what must stay) |
+| `go/internal/agent_research/investigate/gates.go` | the pure exploration gate and finalization gate |
+| `go/internal/agent_research/investigate/breakers.go` | the pure breaker check and the reserve arithmetic |
+| `go/internal/agent_research/investigate/loop.go` | the effect layer: runs the cycle, calls the model, runs tools, executes effects |
+| `go/internal/agent_research/investigate/` (new tool files) | `finish_exploration` and `finalize_report` tool specs and handlers |
+| `go/internal/agent_research/` | wiring: choose the loop from the agent definition / run options; the trajectory and the state rows |
 
 ## Work items
 
@@ -166,7 +166,7 @@ Stop reasons written to `gb_agent_research_runs.stop_reason`: `finalized`, `fron
 ### 10. Run options, agent-definition knobs and selection of the loop
 
 - Add `loop` to the agent definition (`docs/agents/agent-defs.md`): `simple` (default) or `investigative`. Validation rejects any other value with a clear error.
-- Add the knobs of the design's [configuration](deep-research-loop.md#configuration) to the agent definition and to the run options (`internal/agent_research/options.go`), with the design's defaults. They take effect only when `loop = "investigative"`; setting them with `loop = "simple"` is an error, not a silent no-op.
+- Add the knobs of the design's [configuration](deep-research-loop.md#configuration) to the agent definition and to the run options (`go/internal/agent_research/options.go`), with the design's defaults. They take effect only when `loop = "investigative"`; setting them with `loop = "simple"` is an error, not a silent no-op.
 - Run options override the agent definition, as today for the other limits.
 - `max_steps` is the turn limit of the investigative loop too, with its own range (2 to 300, default 60; the simple loop keeps 1 to 40).
 
@@ -233,7 +233,7 @@ Compare the investigative loop with the simple loop on the same topics, as the d
 
 ## Implementation notes
 
-Where the code (`internal/agent_research/investigate/`, `internal/agent_research/investigative.go`, 0.181.0) chose, extended or differs from this page:
+Where the code (`go/internal/agent_research/investigate/`, `go/internal/agent_research/investigative.go`, 0.181.0) chose, extended or differs from this page:
 
 - **Files.** As recommended: `loop_state.go`, `prompt.go`, `evict.go`, `gates.go`, `breakers.go` (pure, checked by `purity_test.go`), `finish_tools.go` (the two tools, in `LoopRegistry()`, which is `InvestigativeRegistry()` plus them) and `loop.go` (effects). `investigative.go` in `agent_research` is the wiring; `Run` takes a `ModelFunc` (`(*llm.Client).Raw`), the `agent.Tool`s of the agent and `Hooks`, so the loop is tested with a fake model.
 - **Where the knobs live.** In the agent definition they are an `[investigate]` table next to `loop` (`agent_defs.Investigate`), in the request an `investigate` object of the same shape; zero is the default and the request overrides the definition per field (`Investigate.Merge`). `max_cost_usd` is the existing cap (the lowest of the definition's, the request's and the server's). `Limits` of stage 1 gained `GatePriority`, `KeepTurns`, `ExtractionThreshold`, `MaxSteps`, `MaxTotalTokens`, `MaxCostUSD` and `SynthesisReserve`.

@@ -6,7 +6,7 @@ A **training data audit** (an *audit*) asks a trained model the questions of its
 - **Is the training data clean?** (data auditing) The examples the model keeps failing are often the bad ones: label noise, ambiguous prompts, contradictory completions, broken formatting.
 - **Does it replicate or generalize?** (fidelity check) Near-verbatim answers on every example, with nothing learned in between, is what overfitting looks like.
 
-An audit is **not an eval**. An [eval of a trained model](../evals/training.md) is for cases the model never saw, which is the only way to measure generalization. The two share no code, types or tables (see [Audit or eval](#audit-or-eval)). The code is the package [`internal/training_audits`](../../internal/training_audits/doc.go): `core` (the data model), `db` (the storage, sqlite and postgres), `api` (the HTTP handlers) and the engine, judge and manager in the package itself.
+An audit is **not an eval**. An [eval of a trained model](../evals/training.md) is for cases the model never saw, which is the only way to measure generalization. The two share no code, types or tables (see [Audit or eval](#audit-or-eval)). The code is the package [`go/internal/training_audits`](../../internal/training_audits/doc.go): `core` (the data model), `db` (the storage, sqlite and postgres), `api` (the HTTP handlers) and the engine, judge and manager in the package itself.
 
 **Audits always run on the ML sidecar (Modal).** The questions are answered by the model's weights on the ML sidecar, where it was trained, even if an [inference hook](../hooks.md#trained-model-inference-hooks) targets the model's name and takes over its prompts in the prompt dialog and `POST /v1/gb/training/models/{id}/infer`. Hooks do not apply to audits (nor to [evals](../evals/training.md)): an audit checks that the training took, which only the trained weights can show.
 
@@ -29,8 +29,8 @@ Reading the result: a mean score near 5 means the model reproduces its training 
 |---|---|---|
 | Cases | the model's own fine-tuning dataset: things it was trained on | the cases of an [eval](../evals/training.md) (`build/evals_training/*.json`), meant to be ones the model never saw |
 | Measures | memorization and fit; data quality | generalization |
-| Code | `internal/training_audits` (types `core.AuditRun`, `core.AuditCaseRun`) | `internal/evals/training` |
-| Endpoints | `internal/training_audits/api`, `/v1/gb/training/models/{id}/audits`, `/audits/{id}[/events\|/cancel]` | `internal/evals/training/api`, the same under `/evals` |
+| Code | `go/internal/training_audits` (types `core.AuditRun`, `core.AuditCaseRun`) | `go/internal/evals/training` |
+| Endpoints | `go/internal/training_audits/api`, `/v1/gb/training/models/{id}/audits`, `/audits/{id}[/events\|/cancel]` | `go/internal/evals/training/api`, the same under `/evals` |
 | Tables | `gb_training_audit_runs`, `gb_training_audit_case_runs` | the `training` rows of the universal eval tables (`gb_eval_runs`, `gb_case_runs`, ...), `gb_eval_runs_meta_training`, `gb_case_runs_meta_training` |
 | Experiments | none | training experiments |
 | Judge calls in `gb_inferences` | `training_audit_judge` | `training_eval_judge` |
@@ -54,7 +54,7 @@ An audit run has `id`, `trained_model_id`, `dataset`, `dataset_sha256`, `status`
 
 ## Tables
 
-An audit has two tables of its own, created on start-up (SQLite and PostgreSQL) by `training_audits.Open`; the full description is in `internal/training_audits/db/sqlite/sql/schema.sql`.
+An audit has two tables of its own, created on start-up (SQLite and PostgreSQL) by `training_audits.Open`; the full description is in `go/internal/training_audits/db/sqlite/sql/schema.sql`.
 
 | table | what it stores |
 |---|---|

@@ -17,7 +17,7 @@ Events of a research job (like the training job's, see progress_events.py; "comp
     {"type": "status", "status": "failed" | "cancelled", "error": str, "export": {...}}
 
 `export` ({"bytes", "sha256"}) is there when the binary wrote its export file (`--export`: the knowledge it gathered, its runs and
-costs, see internal/db/dbexport) and it was stored in the job's event log (EventLog.put_export). The container and its storage are
+costs, see go/internal/db/dbexport) and it was stored in the job's event log (EventLog.put_export). The container and its storage are
 gone when the job ends, so this is how the knowledge gets back to the server that started the job: the web API serves the file
 (GET /research/job_export) and the server loads it into its databases. It is there for a failed or stopped job too (what it learned
 until then is kept), and it is stored before the final event, so whoever sees the final event finds the file.

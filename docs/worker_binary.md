@@ -1,6 +1,6 @@
 # `gligabao_worker`: one pipeline per process
 
-`gligabao_worker` runs one memory pipeline, `remember` or `query`, in process and exits. It is for places that start for one job and are thrown away afterwards (an AWS Lambda, a container job, a sub-process an orchestrator agent spawns): there is no server, HTTP API, admin UI, agents, training, evals or daemon, and unlike the [CLI](cli.md) it never starts a local server. It works **only on PostgreSQL and a remote vector store (Pinecone or S3 Vectors)**, the same ones the main gligabao instance uses, so both see every write at once and nothing is synced between them. There is no SQLite and no chromem. The binary is static (`CGO_ENABLED=0`), about the size of [`gligabao_agent`](deep-research-agent.md#the-standalone-binary-gligabao_agent), and `./run_build.sh` builds it as `build/gligabao_worker`. Code: `cmd/gligabao_worker/` (`main.go`: flags and commands; `app.go`: the databases and managers).
+`gligabao_worker` runs one memory pipeline, `remember` or `query`, in process and exits. It is for places that start for one job and are thrown away afterwards (an AWS Lambda, a container job, a sub-process an orchestrator agent spawns): there is no server, HTTP API, admin UI, agents, training, evals or daemon, and unlike the [CLI](cli.md) it never starts a local server. It works **only on PostgreSQL and a remote vector store (Pinecone or S3 Vectors)**, the same ones the main gligabao instance uses, so both see every write at once and nothing is synced between them. There is no SQLite and no chromem. The binary is static (`CGO_ENABLED=0`), about the size of [`gligabao_agent`](deep-research-agent.md#the-standalone-binary-gligabao_agent), and `./run_build.sh` builds it as `build/gligabao_worker`. Code: `go/cmd/gligabao_worker/` (`main.go`: flags and commands; `app.go`: the databases and managers).
 
 ```
 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... gligabao_worker remember [flags] TEXT | -
@@ -37,4 +37,4 @@ Every command: `--config FILE`, `--user` (default `worker`), `--dataset` (defaul
 
 ## Small by construction
 
-`TestMinimalDependencies` in `cmd/gligabao_worker` fails if the HTTP API, the server, the ML sidecar, the research agent, training, evals, `internal/agent_research`, `internal/db/dbfull`, `internal/db/dbimport`, the CLI or the admin UI get linked.
+`TestMinimalDependencies` in `go/cmd/gligabao_worker` fails if the HTTP API, the server, the ML sidecar, the research agent, training, evals, `go/internal/agent_research`, `go/internal/db/dbfull`, `go/internal/db/dbimport`, the CLI or the admin UI get linked.

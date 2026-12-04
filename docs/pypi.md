@@ -31,8 +31,8 @@ All of the packaging logic is in `ops/`; `clients/py_server` only holds the pack
 
 pip cannot compile Go, so the wheels contain a binary that was cross-compiled beforehand (the same approach as ruff or uv). For each target `ops/pypi.py`:
 
-1. builds `./cmd/gligabao` with `CGO_ENABLED=0 GOOS=<os> GOARCH=<arch>` (the build is pure Go and static, so cross-compiling needs nothing but the Go toolchain); with [sargo](#sargo-in-the-wheels) it first builds sargo and puts it in `rust/sargo/bin/`, where the Go build embeds it;
-2. assembles a staging directory `build/pypi/server-<os>-<arch>/` with the package sources, the binary and a copy of `build/gligabao.toml`, and writes the version of the `VERSION` file into `_version.py` there (the server package has the version of the server; the client has its own, in `clients/py/pyproject.toml`);
+1. builds `./cmd/gligabao` with `CGO_ENABLED=0 GOOS=<os> GOARCH=<arch>` (the build is pure Go and static, so cross-compiling needs nothing but the Go toolchain); with [sargo](#sargo-in-the-wheels) it first builds sargo and puts it in `go/sargoembed/bin/`, where the Go build embeds it;
+2. assembles a staging directory `build/pypi/server-<os>-<arch>/` with the package sources, the binary and a copy of `build/gligabao.toml`, and writes the version of the `go/VERSION` file into `_version.py` there (the server package has the version of the server; the client has its own, in `clients/py/pyproject.toml`);
 3. builds a wheel from it with hatchling. `ops/pypi_wheel_platform_tag_hook.py` marks the wheel as platform specific and sets its tag from `GLIGABAO_WHEEL_TAG`.
 
 `pip install gligabao-server` then picks the wheel matching the machine. An sdist is not published (it would have no binary). Nothing is generated inside `clients/py_server` itself; its `_bin/` directory only exists in the staging directories.
@@ -95,9 +95,9 @@ export TWINE_PASSWORD=pypi-...                     # an API token; TWINE_USERNAM
 ./run_pypi.sh --build_client --build_server --upload
 ```
 
-`--upload` sends every file of the current versions that is in the `dist/` directories: the client's wheel and sdist (version from `clients/py/pyproject.toml`) and all server wheels that were built (version from `VERSION`). It lists them and asks for confirmation (`--yes` skips it). If a platform was never built, it is not uploaded, so build all platforms before the release. PyPI never accepts the same file twice: to republish, bump the version.
+`--upload` sends every file of the current versions that is in the `dist/` directories: the client's wheel and sdist (version from `clients/py/pyproject.toml`) and all server wheels that were built (version from `go/VERSION`). It lists them and asks for confirmation (`--yes` skips it). If a platform was never built, it is not uploaded, so build all platforms before the release. PyPI never accepts the same file twice: to republish, bump the version.
 
-Release steps for a new server version: bump `VERSION` and the changelog (see [AGENTS.md](../AGENTS.md)); build everything; upload to TestPyPI and try `pip install -i https://test.pypi.org/simple/ gligabao-server`; upload to PyPI. A new client version only needs `version` in `clients/py/pyproject.toml` raised.
+Release steps for a new server version: bump `go/VERSION` and the changelog (see [AGENTS.md](../AGENTS.md)); build everything; upload to TestPyPI and try `pip install -i https://test.pypi.org/simple/ gligabao-server`; upload to PyPI. A new client version only needs `version` in `clients/py/pyproject.toml` raised.
 
 ## Notes
 

@@ -1,5 +1,7 @@
 # Instructions for coding agents / LLMs
 
+**Layout: the Go code lives in `go/`** (the Go module `github.com/deepblue-phoenix/gligabao/go`; `go.work` at the root lets `go ... ./go/...` run from the root). The other languages have their own directories (`rust/`, `ml_sidecar/`, `clients/`, `admin_ui/`); every `go` command in scripts runs with `go/` as module root. `go/adminui/dist` and `go/sargoembed/bin` are build outputs embedded by Go; `go/sargoembed/config.toml` is a copy of `rust/sargo/config.toml` (a test checks they are equal).
+
 **All new code must be written in the functional-programming style.** Use pure functions, immutable data, and explicit data transformations; avoid mutable shared state, hidden side effects, and imperative loops where a functional form fits. This is mandatory, not a preference.
 
 **Structure code as a little bit of an Erlang programmer too.** Think in small, isolated units that own their state and communicate only through explicit messages (plain data), never by reaching into each other's memory. Dispatch on tagged values with pattern matching on function heads (e.g. `{ok, Value}` / `{error, Reason}`, or the language's closest equivalent), keep each function's clauses total and explicit about the cases it handles. Let failures be visible: prefer to fail fast with a clear reason and recover at a supervising boundary, over defensive code that hides errors or silently continues with bad state. Keep processes/services small and restartable, with state passed in and returned rather than mutated in place.
@@ -33,17 +35,17 @@ func newRun(ctx context.Context,
 
 ## Versioning and changelog (required for every change)
 
-This repo is versioned on its own (separately from `../gligabao_int`). The version lives in two files at the repo root
-(`VERSION` is embedded into the binary at build time, see `gligabao.go`):
+This repo is versioned on its own (separately from `../gligabao_int`). The version lives in two files (`go/VERSION` and `CHANGELOG.md` at the repo root;
+`go/VERSION` is embedded into the binary at build time, see `go/gligabao.go`):
 
-- `VERSION`: the current semantic version, one line, no `v` prefix (e.g. `0.2.0`).
+- `go/VERSION`: the current semantic version, one line, no `v` prefix (e.g. `0.2.0`).
 - `CHANGELOG.md`: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, newest entry first.
 
 With every change that is committed (code, config defaults, API, schema, build; not pure typo fixes in comments):
 
 1. Pick the new version (semver; while `0.x`): **minor** for new features, behaviour changes or anything breaking
    (API, DB schema, config, CLI flags); **patch** for bug fixes, refactors, docs and tests. Use `1.0.0` only when the user says so.
-2. Write the new `VERSION`.
+2. Write the new `go/VERSION`.
 3. Add a new section at the top of `CHANGELOG.md`, directly under the intro: `## [x.y.z] - YYYY-MM-DD` with
    `### Added` / `### Changed` / `### Fixed` / `### Removed` subsections as needed. Describe what changed for a
    user/operator in plain words (not the commit message). Never edit or reorder older entries.
@@ -65,7 +67,7 @@ Every Go test file is named `t_<name>_test.go` (the `t_` prefix groups the test 
 
 ## GBerror: tracked errors
 
-`internal/sys/errors` has `GBerror`, the unified error for failures that must be tracked: it holds the package, function and stack trace where it happened, an `Op` (symbolic name of the failed operation, one word or several separated by `.`, e.g. `remember.extract`) and a small `Meta` map (unique failure parameters and arguments that help debugging; keep it small). `errors.New(ctx, sink, op, cause, meta)` creates it and stores it in the table `gb_errors` (`errors.SinkFor`; the table is created by `errors.Init`, which `db.Open` calls, so every main cmd has it).
+`go/internal/sys/errors` has `GBerror`, the unified error for failures that must be tracked: it holds the package, function and stack trace where it happened, an `Op` (symbolic name of the failed operation, one word or several separated by `.`, e.g. `remember.extract`) and a small `Meta` map (unique failure parameters and arguments that help debugging; keep it small). `errors.New(ctx, sink, op, cause, meta)` creates it and stores it in the table `gb_errors` (`errors.SinkFor`; the table is created by `errors.Init`, which `db.Open` calls, so every main cmd has it).
 
 **Create a GBerror only for the most important errors, the ones that are key to be tracked** (a failure of a core pipeline, data loss or corruption, something an operator must see later). Do not use it for ordinary, expected or easily recovered errors (validation, not found, user mistakes, retries that succeed); those stay plain `error`s wrapped with `fmt.Errorf("...: %w", err)`.
 
@@ -92,7 +94,7 @@ Create `docs/roadmap/ROADMAP.md` if it does not exist yet.
 
 ## Database schema files
 
-The database schema is SQL, not Go strings: one `sql/schema.sql` per backend package (`sqlite/` and `postgres/` of `internal/db/relational`, `internal/db/graph`, `internal/training/db`, `internal/evals/db`, `internal/training_audits/db`, `internal/agent_research/db`), kept in a `sql/` subdir of that package (`sql/` holds only `.sql` files, the Go files stay next to it), embedded with `go:embed` (the Go file next to it only runs it). Rules:
+The database schema is SQL, not Go strings: one `sql/schema.sql` per backend package (`sqlite/` and `postgres/` of `go/internal/db/relational`, `go/internal/db/graph`, `go/internal/training/db`, `go/internal/evals/db`, `go/internal/training_audits/db`, `go/internal/agent_research/db`), kept in a `sql/` subdir of that package (`sql/` holds only `.sql` files, the Go files stay next to it), embedded with `go:embed` (the Go file next to it only runs it). Rules:
 
 - `sql/schema*.sql` is the **final state** of the tables for a new database (idempotent: `CREATE ... IF NOT EXISTS`, in dependency order); other tools read these files (e.g. the schema diagram tool of `../gligabao_int/tools/schema_diagram`, which globs `**/sql/schema*.sql`), so a new table goes into them, not into Go code. Changes needed for an older database go into `sql/upgrade_*.sql` (or the `Upgrade` of the package) and **also** into `sql/schema*.sql`.
 - `sql/optional_*.sql` is DDL that is not applied on every start (the geo index).

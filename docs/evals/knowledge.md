@@ -4,14 +4,14 @@ Evals are end-to-end checks that run `remember` and `query` against the real LLM
 
 Trajectories are generated **only for eval calls** (the calls the eval cases make). The regular endpoints and regular Go calls never build, store or return them.
 
-The evals of the users, their API and their limits are in [user-evals.md](user-evals.md). For the eval format and the runner's usage see [`internal/evals/README.md`](../../internal/evals/README.md). This page is about the knowledge-extraction evals; the other eval system, which judges trained models with an LLM, is in [training/EVALS.md](training.md) (the two are described together in [`internal/evals/README.md`](../../internal/evals/README.md)).
+The evals of the users, their API and their limits are in [user-evals.md](user-evals.md). For the eval format and the runner's usage see [`go/internal/evals/README.md`](../../internal/evals/README.md). This page is about the knowledge-extraction evals; the other eval system, which judges trained models with an LLM, is in [training/EVALS.md](training.md) (the two are described together in [`go/internal/evals/README.md`](../../internal/evals/README.md)).
 
 ## Eval calls
 
 There is no eval mode and no eval route any more (the `eval` setting, `serve --eval` and the routes `POST /v1/gb/eval/remember` and `POST /v1/gb/eval/query` were removed; the private in-process mux that replaced them is gone too): the evals are always on, and they are the user evals of [user-evals.md](user-evals.md) (`/v1/gb/evals`). The knowledge runner calls the pipeline in process, with no HTTP in between, through the **typed layer** that the HTTP handlers use too:
 
-- `remember.Remember(ctx, mgr, d, owner, req remember.Request, opts)` (`internal/api/remember/text.go`) validates the request (`Request` is the struct the JSON body of [`POST /v1/gb/remember`](../remember/remember.md) decodes into, so a case is checked exactly as an API call is), assembles the options of the call, runs it on the remember manager and records the monitoring events. It returns the `*memory_remember.Result`, with the trajectory.
-- `query.Run(ctx, d, llm, owner, req query.Request, opts)` (`internal/api/query/run.go`) does the same for [`POST /v1/gb/query`](../query/query.md) and returns the `*memory_query.QueryResult`.
+- `remember.Remember(ctx, mgr, d, owner, req remember.Request, opts)` (`go/internal/api/remember/text.go`) validates the request (`Request` is the struct the JSON body of [`POST /v1/gb/remember`](../remember/remember.md) decodes into, so a case is checked exactly as an API call is), assembles the options of the call, runs it on the remember manager and records the monitoring events. It returns the `*memory_remember.Result`, with the trajectory.
+- `query.Run(ctx, d, llm, owner, req query.Request, opts)` (`go/internal/api/query/run.go`) does the same for [`POST /v1/gb/query`](../query/query.md) and returns the `*memory_query.QueryResult`.
 
 The HTTP handlers are a decoding of the body, a call of these functions and a mapping of their errors to status codes (`*InvalidError` is a `400`, `*UnavailableError` and `ErrNotQueued` a `503`, ...). The options of the calls are the ones of the API (`api.RememberOptions`, `api.QueryOptions`), plus `memory_core.WithEval()` and the trajectory store of the case, so the evals run what the server runs; the one difference of an eval call is that `classify_graph` defaults to off (its trajectories and costs must not change under an eval that did not ask for it).
 
@@ -53,7 +53,7 @@ Each trajectory is written as pretty-printed JSON to `<dir>/<trajectory_id>.json
 3. an `atif/` directory next to the SQLite file (`build/atif/` with the default `build/gligabao.db`; `evals_trajectory_dir` is where the eval runs of the server put theirs);
 4. `memory.TrajectoryDir`, default `build/atif`, when there is no SQLite file.
 
-**In S3.** With `atif_s3_bucket` (`ATIF_S3_BUCKET`) set the traces go to that Amazon S3 bucket instead of the directory (no bucket: the directory; there is no other switch), one directory per user: `s3://<bucket>/<prefix>/<user>/<creation timestamp>_<trajectory_id>.json`, the timestamp being the UTC time of the trace's first step (`20260304T050607Z`, so a user's traces list in creation order). The bucket must exist, and no other bucket (such as the research one) is used in its place. `atif_s3_prefix` (`ATIF_S3_PREFIX`) defaults to `traces/atif`; `atif_s3_region` and `atif_s3_endpoint` (MinIO, LocalStack) are optional. The traces have their own S3 client (not the one of the [images](../images.md) or the ontologies); users are kept apart by it the same way (the user is one encoded path segment and the client builds every key itself); to enforce it in AWS too, limit the credentials by prefix. With the S3 store the server's research agents also record a trace of every [research](../deep-research-agent.md#the-trajectory-atif) for the user who started it. The eval tables keep the `s3://` location as the `path` of a trajectory reference and the admin UI reads it from the bucket. The code is `internal/atif/atifstore`.
+**In S3.** With `atif_s3_bucket` (`ATIF_S3_BUCKET`) set the traces go to that Amazon S3 bucket instead of the directory (no bucket: the directory; there is no other switch), one directory per user: `s3://<bucket>/<prefix>/<user>/<creation timestamp>_<trajectory_id>.json`, the timestamp being the UTC time of the trace's first step (`20260304T050607Z`, so a user's traces list in creation order). The bucket must exist, and no other bucket (such as the research one) is used in its place. `atif_s3_prefix` (`ATIF_S3_PREFIX`) defaults to `traces/atif`; `atif_s3_region` and `atif_s3_endpoint` (MinIO, LocalStack) are optional. The traces have their own S3 client (not the one of the [images](../images.md) or the ontologies); users are kept apart by it the same way (the user is one encoded path segment and the client builds every key itself); to enforce it in AWS too, limit the credentials by prefix. With the S3 store the server's research agents also record a trace of every [research](../deep-research-agent.md#the-trajectory-atif) for the user who started it. The eval tables keep the `s3://` location as the `path` of a trajectory reference and the admin UI reads it from the bucket. The code is `go/internal/atif/atifstore`.
 
 A call that fails is stored too, with `notes` set to `failed: <error>`, but the caller only gets the trajectory of a successful call. A failure to write the file is logged and never fails the call.
 
@@ -65,7 +65,7 @@ The server keeps the evals of its users in its main database (see [user-evals.md
 
 ## Trajectory format
 
-Package `internal/atif` defines the types and a `Builder`; the schema version is `ATIF-v1.6`. Top level:
+Package `go/internal/atif` defines the types and a `Builder`; the schema version is `ATIF-v1.6`. Top level:
 
 | field | meaning |
 |---|---|
@@ -157,7 +157,7 @@ Every LLM call becomes up to three steps: a `system` step (the prompt; omitted i
 
 The eval caller has geo on: the runner gives it a geo resolver, Nominatim of OpenStreetMap (cached) by default, so `remember` stores the coordinates of the places it finds and `query` finds those of the question (one more LLM call each, and a lookup per place; it needs internet). `-geo=false` turns it off; a program that runs the evals sets `knowledge.Executor.Geo` (nil: off). A failed lookup never fails a case (see [geo.md](../geo.md)).
 
-`internal/evals/knowledge` runs each case in process, as the owner of the run, calling `remember.Remember` (once per memory, in order) and `query.Run`. It takes the `Trajectory` from every result and fails the case if one is missing. A case's outcome holds the answer, the failed temporal-fact checks and the trajectories (one per remember, then the query's), so checks can use the steps and costs directly. For now the runner reports the trajectory count, step count and total cost with `-v`.
+`go/internal/evals/knowledge` runs each case in process, as the owner of the run, calling `remember.Remember` (once per memory, in order) and `query.Run`. It takes the `Trajectory` from every result and fails the case if one is missing. A case's outcome holds the answer, the failed temporal-fact checks and the trajectories (one per remember, then the query's), so checks can use the steps and costs directly. For now the runner reports the trajectory count, step count and total cost with `-v`.
 
 ### The `geo` eval and `expect_geo`
 
@@ -263,11 +263,11 @@ When a case fails (a check did not hold) or errors, and `-commentary` is on:
 
 The model is `-commentary-model`, default `claude-sonnet-5-5` (not the default model of the rest of gligabao). Under each commentary the runner prints its tokens and cost and the running total of the commentaries of the run (`tokens: 1200 in, 300 out; cost $0.0054; commentary total this run: $0.0108 (2)`), and the final summary of the run repeats the total (`commentary: 2, cost $0.0108`). The cost comes from the price table (`llm.DefaultPrices`, which has `claude-sonnet-5-5`, `claude-opus-5-5` and `claude-fable-5-1`; a model without a price shows `cost unknown`) and is not part of the case's or the run's cost. Cases that were cancelled (Ctrl-C) are never offered a commentary, and Ctrl-C at the prompt stops the run as usual. The commentary does not apply to the training evals.
 
-Because the runner blocks on the answer, `-commentary` needs a terminal on stdin: with stdin piped or redirected the runner stops at startup with an error instead of waiting forever. From Go, set `knowledge.Executor.Commentary` (a `*knowledge.Commentary` with the `LLM`, `Model` and the `In` reader the answers are read from); nil (the default) never asks anything. The interactive part is `internal/evals/knowledge/commentary.go`; the prompt and the LLM call (`commentary.Run`) are in the package `internal/evals/commentary`, which the admin UI uses too: a failed case of a recorded run can be sent for commentary from the **Evals** view, and the commentary is stored and shown next to the case's checks, graph and temporal plot (see [experiments.md](experiments.md#admin-ui)).
+Because the runner blocks on the answer, `-commentary` needs a terminal on stdin: with stdin piped or redirected the runner stops at startup with an error instead of waiting forever. From Go, set `knowledge.Executor.Commentary` (a `*knowledge.Commentary` with the `LLM`, `Model` and the `In` reader the answers are read from); nil (the default) never asks anything. The interactive part is `go/internal/evals/knowledge/commentary.go`; the prompt and the LLM call (`commentary.Run`) are in the package `go/internal/evals/commentary`, which the admin UI uses too: a failed case of a recorded run can be sent for commentary from the **Evals** view, and the commentary is stored and shown next to the case's checks, graph and temporal plot (see [experiments.md](experiments.md#admin-ui)).
 
 ## Generating traces in code
 
-`internal/atif` is independent of gligabao's memory code:
+`go/internal/atif` is independent of gligabao's memory code:
 
 ```go
 b := atif.NewBuilder(atif.Agent{Name: "my-agent", Version: "1"})

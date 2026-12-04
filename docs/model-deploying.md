@@ -180,7 +180,7 @@ Each deployment that reaches the fetch emits a system event to the [`SystemEvent
 
 ## In the code
 
-`internal/training/deploy.go` (the whole flow), `internal/training/db/` (`RecordTrainedModelDeployment`, `FinishTrainedModelDeployment`, `GetTrainedModelDeployment`, `ListTrainedModelDeployments`; the table for SQLite and PostgreSQL), `internal/api/training/models.go` (`DeployOf`, `ListDeploymentsOf`), `internal/sys/ml_sidecar/` (`Client.DownloadModelFile`), `gligabao.go` (the public types and `ServeOptions`).
+`go/internal/training/deploy.go` (the whole flow), `go/internal/training/db/` (`RecordTrainedModelDeployment`, `FinishTrainedModelDeployment`, `GetTrainedModelDeployment`, `ListTrainedModelDeployments`; the table for SQLite and PostgreSQL), `go/internal/api/training/models.go` (`DeployOf`, `ListDeploymentsOf`), `go/internal/sys/ml_sidecar/` (`Client.DownloadModelFile`), `go/gligabao.go` (the public types and `ServeOptions`).
 
 - `training.DeployModel(ctx, db, fetcher, deployers, dir, model, DeployRequest{Deployer, Options})` runs steps 2 to 7 and returns the stored deployment. Its errors are `*training.Error` with a kind that the handler maps to a status (invalid: 400, upstream: 502, internal: 500).
 - `training.FetchModelFiles(ctx, fetcher, model, dir)` is the fetch alone; `fetcher` is a `training.ModelFileFetcher`, one method, `DownloadModelFile(ctx, modelPath, file, w)`, which `*ml_sidecar.Client` implements. `training.ModelDir(root, model)` gives the directory of a model.

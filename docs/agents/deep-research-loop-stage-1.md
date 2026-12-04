@@ -30,7 +30,7 @@ Anything from the design's "Out of scope" section stays out.
 
 - **Functional style is mandatory** (see `gligabao/AGENTS.md`). The frontier, notes, claims and challenges are immutable values. Every change is a pure function `(value, input) -> (value, effects-to-record, error)`. Reads and writes to the DB and the notes file happen only in the effect layer.
 - **Code decides control, the model decides content.** Selection order, depth cap, attempt cap, dependency checks, DAG check, duplicate check and the challenge rules are code. Wording, queries and answers come from the model.
-- **Schema is SQL.** New tables go into `internal/agent_research/db/sqlite/sql/schema.sql` and `internal/agent_research/db/postgres/sql/schema.sql` (same tables, comments in the SQLite file). Both files are idempotent (`CREATE ... IF NOT EXISTS`) and in dependency order. Plain SQL only, no string splicing.
+- **Schema is SQL.** New tables go into `go/internal/agent_research/db/sqlite/sql/schema.sql` and `go/internal/agent_research/db/postgres/sql/schema.sql` (same tables, comments in the SQLite file). Both files are idempotent (`CREATE ... IF NOT EXISTS`) and in dependency order. Plain SQL only, no string splicing.
 - **Migrations for existing tables.** A change to a table that already exists is an `ALTER` that runs on every startup, as the design's [Migrations](deep-research-loop.md#database-schema) rules say (item 10 shows the stage 1 case).
 - **Versioning:** a new schema is a minor bump of `VERSION`, with a `CHANGELOG.md` entry (see `gligabao/AGENTS.md`). Keep `docs/listings/db-tables.md` up to date with every new table.
 - **Tests first for the pure core.** Each pure function gets unit tests that need no model and no DB.
@@ -41,14 +41,14 @@ The design does not fix the code layout; this is the layout to use unless someth
 
 | Path | Content |
 | ---- | ------- |
-| `internal/agent_research/investigate/` | pure core: `frontier.go`, `notes.go`, `claims.go`, `challenges.go`, `ids.go`, `limits.go` (design defaults as constants) |
-| `internal/agent_research/investigate/tools.go` | tool specs (name, JSON schema, description) and the pure handlers `(state, args) -> (state, result, effects)` |
-| `internal/agent_research/investigate/store.go` | the `Store` interface the effect layer needs (no DB types) |
-| `internal/agent_research/investigate/notes_file.go` | the notes file behind a small interface (`Read`, `Write`), file implementation |
-| `internal/agent_research/db/sqlite/` and `db/postgres/` | the new tables in `sql/schema.sql`, and the `Store` implementation in `store.go` (or a sibling file of the same package) |
-| `internal/agent_research/db/db.go` | wiring only, if the package needs it |
+| `go/internal/agent_research/investigate/` | pure core: `frontier.go`, `notes.go`, `claims.go`, `challenges.go`, `ids.go`, `limits.go` (design defaults as constants) |
+| `go/internal/agent_research/investigate/tools.go` | tool specs (name, JSON schema, description) and the pure handlers `(state, args) -> (state, result, effects)` |
+| `go/internal/agent_research/investigate/store.go` | the `Store` interface the effect layer needs (no DB types) |
+| `go/internal/agent_research/investigate/notes_file.go` | the notes file behind a small interface (`Read`, `Write`), file implementation |
+| `go/internal/agent_research/db/sqlite/` and `db/postgres/` | the new tables in `sql/schema.sql`, and the `Store` implementation in `store.go` (or a sibling file of the same package) |
+| `go/internal/agent_research/db/db.go` | wiring only, if the package needs it |
 
-Test files sit next to the code (`*_test.go`), following the existing `internal/agent_research/*_test.go` files.
+Test files sit next to the code (`*_test.go`), following the existing `go/internal/agent_research/*_test.go` files.
 
 ## Work items
 
@@ -177,7 +177,7 @@ The file is the working copy the loop reads and edits; the versions are the reco
 Rules:
 
 - copy the DDL from the design; the SQLite file gets the column comments (the design's comments are the spec); the PostgreSQL file gets the same tables with its types (`BIGSERIAL`, `TIMESTAMPTZ`, `BIGINT` for `attempt_id`, as the other PostgreSQL schema files of the package do);
-- a new table is applied on every start by `CREATE ... IF NOT EXISTS` in `sql/schema.sql` (the `Schema` of each backend, run by `Open` in `internal/agent_research/ops.go`); it needs no upgrade statement;
+- a new table is applied on every start by `CREATE ... IF NOT EXISTS` in `sql/schema.sql` (the `Schema` of each backend, run by `Open` in `go/internal/agent_research/ops.go`); it needs no upgrade statement;
 - update `docs/listings/db-tables.md` with the nine new tables and a one-line description each.
 
 **Changed table: `gb_agent_research_runs.notes_id`.** This is the one change to an existing table in this stage. It must work on a database that already has the table, so it goes in two places:
@@ -203,7 +203,7 @@ Tests for the migration (both backends, with a database created by the **previou
 - Store: one test per backend (SQLite always; PostgreSQL where the repo's existing tests use it) that runs an effect list end to end and reads the values back.
 - Migration: the upgrade tests of item 10, on both backends.
 - Tool layer: a test per tool with a valid and at least one invalid call, checking the error text.
-- Regression: the existing `internal/agent_research` tests pass unchanged, and the default tool set of every agent is the same as before.
+- Regression: the existing `go/internal/agent_research` tests pass unchanged, and the default tool set of every agent is the same as before.
 - Run the repo's test script (`./run_tests.sh`), which also checks that `VERSION` matches the changelog.
 
 ## Done when
@@ -221,7 +221,7 @@ Stage 2 needs from this stage: the frontier, notes, claim and challenge values w
 
 ## Implementation notes
 
-Where the code (package `internal/agent_research/investigate`, 0.180.0) chose, extended or differs from this page:
+Where the code (package `go/internal/agent_research/investigate`, 0.180.0) chose, extended or differs from this page:
 
 - **Notes value holds the records.** `Notes` contains the claims, datapoints, sources, contradictions and assumptions themselves (the claim and source values of `claims.go` are its records), so there is no second copy to keep in step. The notes **text** (latest `gb_agent_notes_versions` row) is the authority when a run is loaded: the independence declarations, the `check` and `note` of a claim have no column in the claim tables, so they live only in the text. The claim and source tables are written by the same effects as the structured history.
 - **Handlers describe, `Diff` derives the effects.** A handler returns the new `State`; `Diff(before, after, transitions, notesReason)` (pure) derives the effects, in foreign-key order. `Session` is the effect layer around the registry (`Start`, `Load`, `Call`).

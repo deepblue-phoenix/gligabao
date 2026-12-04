@@ -2,7 +2,7 @@
   "name": "gligabao-admin-ui",
   "private": true,
   "version": "0.1.0",
-  "description": "Simple admin panel for gligabao; built into admin_ui/dist and embedded in the Go binary.",
+  "description": "Simple admin panel for gligabao; built into admin_ui/dist, copied to go/adminui/dist and embedded in the Go binary.",
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit"

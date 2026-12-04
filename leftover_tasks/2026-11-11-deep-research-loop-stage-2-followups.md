@@ -4,7 +4,7 @@
 
 ## Context
 
-Stage 2 (`docs/agents/deep-research-loop-stage-2.md`) connected the investigative loop (`loop = "investigative"`, package `internal/agent_research/investigate`, wiring in `internal/agent_research/investigative.go`). It is tested with a fake model on SQLite; the points below were knowingly left (the scope of the stage, or no real model, server or PostgreSQL at hand).
+Stage 2 (`docs/agents/deep-research-loop-stage-2.md`) connected the investigative loop (`loop = "investigative"`, package `go/internal/agent_research/investigate`, wiring in `go/internal/agent_research/investigative.go`). It is tested with a fake model on SQLite; the points below were knowingly left (the scope of the stage, or no real model, server or PostgreSQL at hand).
 
 ## Remaining work
 

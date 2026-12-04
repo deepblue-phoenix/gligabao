@@ -25,7 +25,7 @@ The format is the one of the files of `build/evals_knowledge/` (`name`, `descrip
 
 The S3 JSON is the source of truth. A save validates, writes the JSON, then upserts the def into the database (`runner.UpsertEvalDef`); if the upsert fails, a new JSON is removed again (an old one is put back) and the answer is `500`. A run **re-reads the JSON and upserts again** when it starts, and snapshots it (each case run records the `input` it ran with), so changing the eval during a run does not change that run. S3 being down gives `503` `{"error":"eval storage unavailable"}`.
 
-The code is `internal/evals/userfiles` (the store: `S3` and `FS`, which refuses paths that escape the user's directory, symlinks included), `internal/evals/evalfile` (`ValidateUser`) and `internal/evals/usereval` (save, get, list, delete, files).
+The code is `go/internal/evals/userfiles` (the store: `S3` and `FS`, which refuses paths that escape the user's directory, symlinks included), `go/internal/evals/evalfile` (`ValidateUser`) and `go/internal/evals/usereval` (save, get, list, delete, files).
 
 ## API
 
@@ -56,11 +56,11 @@ The routes are under `/v1/gb/evals` and use the same `gb-user-id` rule as the ot
 | `GET /v1/gb/evals/trajectories/{id}` | | the ATIF JSON | `404` |
 | `GET /v1/gb/evals/{name}/history?case=NAME` | | `200 {"eval","name","points":[...]}` over the eval's runs | `404` |
 
-`RunView` has `id, eval, status, error, params, counts, cost_usd, started_at, finished_at, created_at, cancel_requested`; `CaseRunView` is the case run of the admin API (`internal/api/evals/views.go`, shared by both APIs). The routes `/evals/{name}/runs` and `/evals/{name}/history` are one pattern (`/evals/{name}/{sub}`) that picks by the last segment, because Go's mux does not accept them next to `/evals/runs/{id}`. The handlers are in `internal/api/evals`.
+`RunView` has `id, eval, status, error, params, counts, cost_usd, started_at, finished_at, created_at, cancel_requested`; `CaseRunView` is the case run of the admin API (`go/internal/api/evals/views.go`, shared by both APIs). The routes `/evals/{name}/runs` and `/evals/{name}/history` are one pattern (`/evals/{name}/{sub}`) that picks by the last segment, because Go's mux does not accept them next to `/evals/runs/{id}`. The handlers are in `go/internal/api/evals`.
 
 ## Runs
 
-A `POST .../runs` records the run as `pending` and returns at once; the run manager (`internal/evals/runmanager`) starts it in the background: it claims the run (`running`, with its `runner_id`, `<hostname>:<pid>:<start time>`), runs the cases in process (`remember.Remember` and `query.Run`, see [Eval calls](knowledge.md#eval-calls)), with the server's database and vector store, as the user, and ends it `completed`, `errored` or `cancelled`. Status and verdict are as in [experiments.md](experiments.md#data-model).
+A `POST .../runs` records the run as `pending` and returns at once; the run manager (`go/internal/evals/runmanager`) starts it in the background: it claims the run (`running`, with its `runner_id`, `<hostname>:<pid>:<start time>`), runs the cases in process (`remember.Remember` and `query.Run`, see [Eval calls](knowledge.md#eval-calls)), with the server's database and vector store, as the user, and ends it `completed`, `errored` or `cancelled`. Status and verdict are as in [experiments.md](experiments.md#data-model).
 
 - **Liveness.** A running run beats every `evals_heartbeat_interval` (15 s); the beat also reads `cancel_requested`, set by the cancel endpoint, and cancels the run's context. A server shutdown ends its runs `cancelled` (`server shutdown`). A run whose last beat is older than `evals_heartbeat_stale` (2 min) is stale: a sweep at startup and every minute ends it `errored` with `server restarted or crashed while the run was in progress`. This works with several servers on one database, since only runs with another `runner_id` that went silent are stale (a CLI run has no `runner_id` and is never stale).
 - **Limits.** Runs in progress: `evals_max_runs_per_user` (2) and `evals_max_runs` (8), else `429` `{"error":"too many runs in progress"}`. A run stops, ending `errored` with `cost cap reached`, when its cases cost more than `evals_max_run_cost_usd` (5 USD); a user whose runs, reruns and commentaries cost more than `evals_max_user_cost_usd_per_day` (20 USD) in the day gets `429`. `models` and `reasoning` only from the supported ones; `geo` defaults to true (`web_search` is per remember item of the eval).
@@ -83,4 +83,4 @@ The admin API (`/v1/gb/admin/api/evals/**`, never proxied) reads the same tables
 
 ## The developer runner
 
-`./run_evals.sh -user <user>` (see [`internal/evals/README.md`](../../internal/evals/README.md)) runs the files of `evals_knowledge_dirs` on a database of its own, as an owner given with `-user`. It is a developer tool; the server does not read those directories.
+`./run_evals.sh -user <user>` (see [`go/internal/evals/README.md`](../../internal/evals/README.md)) runs the files of `evals_knowledge_dirs` on a database of its own, as an owner given with `-user`. It is a developer tool; the server does not read those directories.

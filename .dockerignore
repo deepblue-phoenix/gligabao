@@ -2,7 +2,10 @@
 build/*
 !build/gligabao.toml
 admin_ui/node_modules
-admin_ui/dist
+admin_ui/dist/*
+!admin_ui/dist/.gitkeep
+go/adminui/dist/*
+!go/adminui/dist/.gitkeep
 ml_sidecar/__pycache__
 ml_sidecar/**/__pycache__
 ml_sidecar/.venv

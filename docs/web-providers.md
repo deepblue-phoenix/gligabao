@@ -1,8 +1,8 @@
 # Web search and fetch providers
 
-The research agents' two web tools, `web_search` and `fetch_url` (called `fetch_page` in the [investigative loop](agents/deep-research-loop.md)), do not call a service directly: they go through one wrapper, the package `internal/sys/web`, which takes the **provider** that does the work. Search and fetch have a provider each, chosen independently.
+The research agents' two web tools, `web_search` and `fetch_url` (called `fetch_page` in the [investigative loop](agents/deep-research-loop.md)), do not call a service directly: they go through one wrapper, the package `go/internal/sys/web`, which takes the **provider** that does the work. Search and fetch have a provider each, chosen independently.
 
-Code: `internal/sys/web/` (`web.go`, `anthropic.go`, `local.go`, `linkup.go`, `keenable.go`), the tools in `internal/agent/research.go` (`webSearchTool`, `fetchURLTool`), the choice in `internal/agent_research/` (`Options`, `Manager`).
+Code: `go/internal/sys/web/` (`web.go`, `anthropic.go`, `local.go`, `linkup.go`, `keenable.go`), the tools in `go/internal/agent/research.go` (`webSearchTool`, `fetchURLTool`), the choice in `go/internal/agent_research/` (`Options`, `Manager`).
 
 ## Providers
 

@@ -1,6 +1,6 @@
 # The link-prediction head of the GCNII* model
 
-This page explains, in detail, the second way gligabao predicts links with a GCNII* model: a small **link head** trained to tell the edges of a graph from the non-edges, next to the classification training. For the routes and a quick start see [gcnii-link.md](gcnii-link.md); for the model, the per-user storage and the classification training see [gcnii.md](gcnii.md). The code is in `rust/sargo/src/gcnii/` (`link.rs`, `link_train.rs`, `link_eval.rs`, `model.rs`, `weights.rs`, `users.rs`) and in Go in `internal/sargo/gcnii.go`, `internal/api/model` and `internal/training/gcnii`.
+This page explains, in detail, the second way gligabao predicts links with a GCNII* model: a small **link head** trained to tell the edges of a graph from the non-edges, next to the classification training. For the routes and a quick start see [gcnii-link.md](gcnii-link.md); for the model, the per-user storage and the classification training see [gcnii.md](gcnii.md). The code is in `rust/sargo/src/gcnii/` (`link.rs`, `link_train.rs`, `link_eval.rs`, `model.rs`, `weights.rs`, `users.rs`) and in Go in `go/internal/sargo/gcnii.go`, `go/internal/api/model` and `go/internal/training/gcnii`.
 
 ## 1. The problem
 
@@ -149,4 +149,4 @@ sargo gcnii link cluster.json --load frozen.w --type person --neighbors 1,4 --to
 | the file format | `weights.rs` (`GCN*` / `GCNL`) |
 | per-user jobs, the settings of a body | `users.rs` (`start_link`, `link_options_from_value`, `run_link_training`) |
 | HTTP of sargo, CLI | `router.rs` (`/v1/gcnii/link`, `/link/eval`, `/train` with `task`), `cli.rs` (`link`, `train-link`, `eval-link`) |
-| Go: client, handlers, jobs | `internal/sargo/gcnii.go`, `internal/api/model`, `internal/training/gcnii`, `internal/modeltrain` |
+| Go: client, handlers, jobs | `go/internal/sargo/gcnii.go`, `go/internal/api/model`, `go/internal/training/gcnii`, `go/internal/modeltrain` |

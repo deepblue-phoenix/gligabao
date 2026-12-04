@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dist = join(root, "dist");
+const goDist = join(root, "../go/adminui/dist"); // the copy the Go package go/adminui embeds (see go/adminui/README.md)
 const bin = (name) => join(root, "node_modules", ".bin", name);
 
 // Clean previous artifacts but keep the .gitkeep placeholder that makes `go:embed` work on a fresh checkout.
@@ -25,4 +26,13 @@ copyFileSync(join(root, "node_modules/leaflet/dist/leaflet.js"), join(dist, "lea
 copyFileSync(join(root, "node_modules/leaflet/dist/leaflet.css"), join(dist, "leaflet/leaflet.css"));
 cpSync(join(root, "node_modules/leaflet/dist/images"), join(dist, "leaflet/images"), { recursive: true });
 copyFileSync(join(root, "src/index.html"), join(dist, "index.html"));
-console.log("Built admin_ui/dist");
+
+// go:embed cannot reach outside the Go module, so the finished dist/ is copied into go/adminui/dist (kept: its .gitkeep).
+mkdirSync(goDist, { recursive: true });
+for (const f of readdirSync(goDist)) {
+  if (f !== ".gitkeep") rmSync(join(goDist, f), { recursive: true, force: true });
+}
+for (const f of readdirSync(dist)) {
+  if (f !== ".gitkeep") cpSync(join(dist, f), join(goDist, f), { recursive: true });
+}
+console.log("Built admin_ui/dist, copied to go/adminui/dist");

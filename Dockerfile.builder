@@ -31,8 +31,8 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --pr
 WORKDIR /src
 
 # Dependencies first, for the layer cache.
-COPY go.mod go.sum ./
-RUN go mod download
+COPY go/go.mod go/go.sum go/
+RUN cd go && go mod download
 COPY admin_ui/package.json admin_ui/package-lock.json admin_ui/
 RUN cd admin_ui && npm ci
 COPY rust/sargo/Cargo.toml rust/sargo/Cargo.lock rust/sargo/

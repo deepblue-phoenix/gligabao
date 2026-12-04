@@ -1,6 +1,6 @@
 # Remember manager
 
-`internal/memory/memory_remember/manager.go`
+`go/internal/memory/memory_remember/manager.go`
 
 Every run of the [remember](remember.md) text pipeline is executed by **one goroutine, the remember manager**. The HTTP handlers (`POST /v1/gb/remember`, and the `remember` calls of the eval runs (through `remember.Remember`, the function the handler calls)), and anything else that wants text remembered, do not call `memory_remember.Remember`: they send the manager a request. For now the manager **serializes** the runs: it takes the next request only when the previous run is over, so two runs never write at the same time.
 

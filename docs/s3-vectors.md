@@ -2,7 +2,7 @@
 
 [Amazon S3 Vectors](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors.html) is an S3 bucket type for vectors. gligabao can use it as its [vector store](vectors.md), as an alternative to the local chromem store and Pinecone. It implements the same `vector.Store` interface (and `vector.Statter`), so nothing else changes: `remember` writes and `query` reads the same four indexes (entities, edges, chunks, summaries) per dataset.
 
-Code: `internal/db/vector/s3vectors.go` (the wrapper `vector.S3Vectors`), wired in `internal/db/db.go`.
+Code: `go/internal/db/vector/s3vectors.go` (the wrapper `vector.S3Vectors`), wired in `go/internal/db/db.go`.
 
 ## Configuration
 

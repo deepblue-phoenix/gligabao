@@ -29,7 +29,7 @@ Cost: the attention costs about as much as the sparse product it replaces (`O(ed
 
 `eval`, `infer`, `embed`, `link` and `eval-link` need no flag: the model is read from its weights file, which says whether it has attention. The training log shows `GATII* layers` instead of `GCNII* layers`.
 
-Through gligabao: `POST /v1/gb/training/jobs` with `"model_type": "gcnii"` takes `"attention": true` in its params. It is forwarded to sargo (`internal/sargo/gcnii.go` `GCNIITrainRequest.Attention`, `internal/training/gcnii`) and kept in the run's meta (`attention`, in the `gcnii.v1` meta and in the `TrainParams` of the history). In the web UI (`gloflow_emergence`, `gf_solo_neo`, training modal) the GCNII* form has a `network` select: *GCNII\** or *GATII\**.
+Through gligabao: `POST /v1/gb/training/jobs` with `"model_type": "gcnii"` takes `"attention": true` in its params. It is forwarded to sargo (`go/internal/sargo/gcnii.go` `GCNIITrainRequest.Attention`, `go/internal/training/gcnii`) and kept in the run's meta (`attention`, in the `gcnii.v1` meta and in the `TrainParams` of the history). In the web UI (`gloflow_emergence`, `gf_solo_neo`, training modal) the GCNII* form has a `network` select: *GCNII\** or *GATII\**.
 
 ## Weights file
 

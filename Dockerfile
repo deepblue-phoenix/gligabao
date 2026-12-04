@@ -1,22 +1,22 @@
 # syntax=docker/dockerfile:1
 
-# Admin UI web assets (TypeScript/SCSS -> admin_ui/dist), embedded into the binary by the Go build below.
+# Admin UI web assets (TypeScript/SCSS -> admin_ui/dist, copied by build.mjs to go/adminui/dist), embedded into the binary by the Go build below.
 FROM node:22-bookworm-slim AS admin_ui
 WORKDIR /src/admin_ui
 COPY admin_ui/package.json admin_ui/package-lock.json ./
 RUN npm ci
 COPY admin_ui/ ./
-RUN npm run build
+RUN mkdir -p /src/go/adminui && npm run build
 
 # Pure-Go build (no CGO): the binary is static, so the build image and a minimal runtime image need no matching libc.
 FROM golang:1.26-bookworm AS build
-WORKDIR /src
-COPY go.mod go.sum ./
+WORKDIR /src/go
+COPY go/go.mod go/go.sum ./
 RUN go mod download
-COPY . .
-COPY --from=admin_ui /src/admin_ui/dist ./admin_ui/dist
+COPY go/ ./
+COPY --from=admin_ui /src/go/adminui/dist ./adminui/dist
 # The TypeScript/JavaScript/CSS parsers (esbuild, typescript-go) are not in git: it is generated here, and the builds pass -tags tsjs_css (see
-# internal/memory/memory_code/typescript.go).
+# go/internal/memory/memory_code/typescript.go).
 RUN go run ./internal/memory/memory_code/gen_esbuild
 RUN go run ./internal/memory/memory_code/gen_tsgo
 RUN CGO_ENABLED=0 go build -tags tsjs_css -trimpath -ldflags="-s -w" -o /out/gligabao ./cmd/gligabao

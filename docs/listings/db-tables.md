@@ -86,46 +86,46 @@
 
 | Table                         | SQLite                                             | Postgres                                             |
 | ----------------------------- | -------------------------------------------------- | ---------------------------------------------------- |
-| `gb_datasets`                 | `internal/db/relational/sqlite/sql/schema.sql`       | `internal/db/relational/postgres/sql/schema.sql`       |
-| `gb_ontologies`               | `internal/db/relational/sqlite/sql/schema.sql`       | `internal/db/relational/postgres/sql/schema.sql`       |
-| `gb_ontology_versions`        | `internal/db/relational/sqlite/sql/schema.sql`       | `internal/db/relational/postgres/sql/schema.sql`       |
-| `gb_models`                   | `internal/db/relational/sqlite/sql/schema.sql`       | `internal/db/relational/postgres/sql/schema.sql`       |
-| `gb_inferences`               | `internal/db/relational/sqlite/sql/schema.sql`       | `internal/db/relational/postgres/sql/schema.sql`       |
-| `gb_remember_runs`            | `internal/db/relational/sqlite/sql/schema_remember_runs.sql` | `internal/db/relational/postgres/sql/schema_remember_runs.sql` |
-| `gb_remember_run_stages`      | `internal/db/relational/sqlite/sql/schema_remember_runs.sql` | `internal/db/relational/postgres/sql/schema_remember_runs.sql` |
-| `gb_remember_run_stage_outputs` | `internal/db/relational/sqlite/sql/schema_remember_runs.sql` | `internal/db/relational/postgres/sql/schema_remember_runs.sql` |
-| `gb_query_runs`               | `internal/db/relational/sqlite/sql/schema_query_runs.sql`    | `internal/db/relational/postgres/sql/schema_query_runs.sql`    |
-| `gb_artifacts`                | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_entities`                 | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_edges`                    | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_edge_artifacts`           | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_entity_artifacts`         | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_entity_sessions`          | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_edge_sessions`            | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_edge_events`              | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_artifact_classes`         | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_graph_in_ctx_counters`    | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_image_artifacts`          | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_image_extractions`        | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_image_text_blocks`        | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_image_graphs`             | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_entity_geo`               | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_geo_pending`              | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_series`                   | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_series_points`            | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_series_anchors`           | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_ontology_events`          | `internal/db/graph/sqlite/sql/schema.sql`            | `internal/db/graph/postgres/sql/schema.sql`            |
-| `gb_training_job_runs`        | `internal/training/db/sqlite/sql/schema.sql`         | `internal/training/db/postgres/sql/schema.sql`         |
-| `gb_training_job_events`      | `internal/training/db/sqlite/sql/schema.sql`         | `internal/training/db/postgres/sql/schema.sql`         |
-| `gb_trained_models`           | `internal/training/db/sqlite/sql/schema.sql`         | `internal/training/db/postgres/sql/schema.sql`         |
-| `gb_trained_model_inferences` | `internal/training/db/sqlite/sql/schema.sql`         | `internal/training/db/postgres/sql/schema.sql`         |
-| `gb_trained_model_deployments` | `internal/training/db/sqlite/sql/schema.sql`         | `internal/training/db/postgres/sql/schema.sql`         |
-| `gb_model_train_jobs`         | `internal/training/db/sqlite/sql/schema.sql`         | `internal/training/db/postgres/sql/schema.sql`         |
-| `gb_training_datasets`        | `internal/training/db/sqlite/sql/schema.sql`         | `internal/training/db/postgres/sql/schema.sql`         |
+| `gb_datasets`                 | `go/internal/db/relational/sqlite/sql/schema.sql`       | `go/internal/db/relational/postgres/sql/schema.sql`       |
+| `gb_ontologies`               | `go/internal/db/relational/sqlite/sql/schema.sql`       | `go/internal/db/relational/postgres/sql/schema.sql`       |
+| `gb_ontology_versions`        | `go/internal/db/relational/sqlite/sql/schema.sql`       | `go/internal/db/relational/postgres/sql/schema.sql`       |
+| `gb_models`                   | `go/internal/db/relational/sqlite/sql/schema.sql`       | `go/internal/db/relational/postgres/sql/schema.sql`       |
+| `gb_inferences`               | `go/internal/db/relational/sqlite/sql/schema.sql`       | `go/internal/db/relational/postgres/sql/schema.sql`       |
+| `gb_remember_runs`            | `go/internal/db/relational/sqlite/sql/schema_remember_runs.sql` | `go/internal/db/relational/postgres/sql/schema_remember_runs.sql` |
+| `gb_remember_run_stages`      | `go/internal/db/relational/sqlite/sql/schema_remember_runs.sql` | `go/internal/db/relational/postgres/sql/schema_remember_runs.sql` |
+| `gb_remember_run_stage_outputs` | `go/internal/db/relational/sqlite/sql/schema_remember_runs.sql` | `go/internal/db/relational/postgres/sql/schema_remember_runs.sql` |
+| `gb_query_runs`               | `go/internal/db/relational/sqlite/sql/schema_query_runs.sql`    | `go/internal/db/relational/postgres/sql/schema_query_runs.sql`    |
+| `gb_artifacts`                | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_entities`                 | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_edges`                    | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_edge_artifacts`           | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_entity_artifacts`         | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_entity_sessions`          | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_edge_sessions`            | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_edge_events`              | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_artifact_classes`         | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_graph_in_ctx_counters`    | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_image_artifacts`          | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_image_extractions`        | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_image_text_blocks`        | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_image_graphs`             | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_entity_geo`               | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_geo_pending`              | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_series`                   | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_series_points`            | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_series_anchors`           | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_ontology_events`          | `go/internal/db/graph/sqlite/sql/schema.sql`            | `go/internal/db/graph/postgres/sql/schema.sql`            |
+| `gb_training_job_runs`        | `go/internal/training/db/sqlite/sql/schema.sql`         | `go/internal/training/db/postgres/sql/schema.sql`         |
+| `gb_training_job_events`      | `go/internal/training/db/sqlite/sql/schema.sql`         | `go/internal/training/db/postgres/sql/schema.sql`         |
+| `gb_trained_models`           | `go/internal/training/db/sqlite/sql/schema.sql`         | `go/internal/training/db/postgres/sql/schema.sql`         |
+| `gb_trained_model_inferences` | `go/internal/training/db/sqlite/sql/schema.sql`         | `go/internal/training/db/postgres/sql/schema.sql`         |
+| `gb_trained_model_deployments` | `go/internal/training/db/sqlite/sql/schema.sql`         | `go/internal/training/db/postgres/sql/schema.sql`         |
+| `gb_model_train_jobs`         | `go/internal/training/db/sqlite/sql/schema.sql`         | `go/internal/training/db/postgres/sql/schema.sql`         |
+| `gb_training_datasets`        | `go/internal/training/db/sqlite/sql/schema.sql`         | `go/internal/training/db/postgres/sql/schema.sql`         |
 
 ## TRAINING_AUDIT
 
-Tables of the training data audits (`internal/training_audits`, see `docs/training/audit.md`).
+Tables of the training data audits (`go/internal/training_audits`, see `docs/training/audit.md`).
 
 - `gb_training_audit_runs`
 - `gb_training_audit_case_runs`
@@ -141,12 +141,12 @@ Tables of the training data audits (`internal/training_audits`, see `docs/traini
 
 | Table                         | SQLite                                             | Postgres                                             |
 | ----------------------------- | -------------------------------------------------- | ---------------------------------------------------- |
-| `gb_training_audit_runs`  | `internal/training_audits/db/sqlite/sql/schema.sql`     | `internal/training_audits/db/postgres/sql/schema.sql`     |
-| `gb_training_audit_case_runs` | `internal/training_audits/db/sqlite/sql/schema.sql`     | `internal/training_audits/db/postgres/sql/schema.sql`     |
+| `gb_training_audit_runs`  | `go/internal/training_audits/db/sqlite/sql/schema.sql`     | `go/internal/training_audits/db/postgres/sql/schema.sql`     |
+| `gb_training_audit_case_runs` | `go/internal/training_audits/db/sqlite/sql/schema.sql`     | `go/internal/training_audits/db/postgres/sql/schema.sql`     |
 
 ## EVALS
 
-Tables of the evals (`internal/evals`, see its `README.md`; applied by `dbfull.Open` (`internal/db/dbfull`)).
+Tables of the evals (`go/internal/evals`, see its `README.md`; applied by `dbfull.Open` (`go/internal/db/dbfull`)).
 
 - `gb_eval_defs`
 - `gb_case_defs`
@@ -194,11 +194,11 @@ Tables of the evals (`internal/evals`, see its `README.md`; applied by `dbfull.O
 
 ### Where each table is defined
 
-All of them are in `internal/evals/db/sqlite/sql/schema.sql` (SQLite) and `internal/evals/db/postgres/sql/schema.sql` (Postgres).
+All of them are in `go/internal/evals/db/sqlite/sql/schema.sql` (SQLite) and `go/internal/evals/db/postgres/sql/schema.sql` (Postgres).
 
 ## AGENT_RESEARCH
 
-Tables of the research agents (`internal/agent_research`, see `docs/agents/research.md`; applied by `dbfull.Open` (`internal/db/dbfull`)).
+Tables of the research agents (`go/internal/agent_research`, see `docs/agents/research.md`; applied by `dbfull.Open` (`go/internal/db/dbfull`)).
 
 - `gb_agent_research_runs`
 - `gb_agent_research_reports`
@@ -236,23 +236,23 @@ Tables of the research agents (`internal/agent_research`, see `docs/agents/resea
 
 | Table                          | SQLite                                          | Postgres                                          |
 | ------------------------------ | ----------------------------------------------- | ------------------------------------------------- |
-| `gb_agent_research_runs`   | `internal/agent_research/db/sqlite/sql/schema.sql`   | `internal/agent_research/db/postgres/sql/schema.sql`   |
-| `gb_agent_research_reports` | `internal/agent_research/db/sqlite/sql/schema.sql`   | `internal/agent_research/db/postgres/sql/schema.sql`   |
-| `gb_agent_research_states` | `internal/agent_research/db/sqlite/sql/schema.sql`   | `internal/agent_research/db/postgres/sql/schema.sql`   |
-| `gb_agent_frontier_questions` | `internal/agent_research/db/sqlite/sql/schema.sql` | `internal/agent_research/db/postgres/sql/schema.sql` |
-| `gb_agent_frontier_deps` | `internal/agent_research/db/sqlite/sql/schema.sql` | `internal/agent_research/db/postgres/sql/schema.sql` |
-| `gb_agent_frontier_attempts` | `internal/agent_research/db/sqlite/sql/schema.sql` | `internal/agent_research/db/postgres/sql/schema.sql` |
-| `gb_agent_frontier_transitions` | `internal/agent_research/db/sqlite/sql/schema.sql` | `internal/agent_research/db/postgres/sql/schema.sql` |
-| `gb_agent_sources` | `internal/agent_research/db/sqlite/sql/schema.sql` | `internal/agent_research/db/postgres/sql/schema.sql` |
-| `gb_agent_claims` | `internal/agent_research/db/sqlite/sql/schema.sql` | `internal/agent_research/db/postgres/sql/schema.sql` |
-| `gb_agent_claim_sources` | `internal/agent_research/db/sqlite/sql/schema.sql` | `internal/agent_research/db/postgres/sql/schema.sql` |
-| `gb_agent_challenges` | `internal/agent_research/db/sqlite/sql/schema.sql` | `internal/agent_research/db/postgres/sql/schema.sql` |
-| `gb_agent_challenge_sources` | `internal/agent_research/db/sqlite/sql/schema.sql` | `internal/agent_research/db/postgres/sql/schema.sql` |
-| `gb_agent_notes_versions` | `internal/agent_research/db/sqlite/sql/schema.sql` | `internal/agent_research/db/postgres/sql/schema.sql` |
+| `gb_agent_research_runs`   | `go/internal/agent_research/db/sqlite/sql/schema.sql`   | `go/internal/agent_research/db/postgres/sql/schema.sql`   |
+| `gb_agent_research_reports` | `go/internal/agent_research/db/sqlite/sql/schema.sql`   | `go/internal/agent_research/db/postgres/sql/schema.sql`   |
+| `gb_agent_research_states` | `go/internal/agent_research/db/sqlite/sql/schema.sql`   | `go/internal/agent_research/db/postgres/sql/schema.sql`   |
+| `gb_agent_frontier_questions` | `go/internal/agent_research/db/sqlite/sql/schema.sql` | `go/internal/agent_research/db/postgres/sql/schema.sql` |
+| `gb_agent_frontier_deps` | `go/internal/agent_research/db/sqlite/sql/schema.sql` | `go/internal/agent_research/db/postgres/sql/schema.sql` |
+| `gb_agent_frontier_attempts` | `go/internal/agent_research/db/sqlite/sql/schema.sql` | `go/internal/agent_research/db/postgres/sql/schema.sql` |
+| `gb_agent_frontier_transitions` | `go/internal/agent_research/db/sqlite/sql/schema.sql` | `go/internal/agent_research/db/postgres/sql/schema.sql` |
+| `gb_agent_sources` | `go/internal/agent_research/db/sqlite/sql/schema.sql` | `go/internal/agent_research/db/postgres/sql/schema.sql` |
+| `gb_agent_claims` | `go/internal/agent_research/db/sqlite/sql/schema.sql` | `go/internal/agent_research/db/postgres/sql/schema.sql` |
+| `gb_agent_claim_sources` | `go/internal/agent_research/db/sqlite/sql/schema.sql` | `go/internal/agent_research/db/postgres/sql/schema.sql` |
+| `gb_agent_challenges` | `go/internal/agent_research/db/sqlite/sql/schema.sql` | `go/internal/agent_research/db/postgres/sql/schema.sql` |
+| `gb_agent_challenge_sources` | `go/internal/agent_research/db/sqlite/sql/schema.sql` | `go/internal/agent_research/db/postgres/sql/schema.sql` |
+| `gb_agent_notes_versions` | `go/internal/agent_research/db/sqlite/sql/schema.sql` | `go/internal/agent_research/db/postgres/sql/schema.sql` |
 
 ## ERRORS
 
-Table of the tracked errors (`internal/sys/errors`, the `GBerror`; created by `errors.Init`, which `db.Open` calls, so every program that opens the databases has it).
+Table of the tracked errors (`go/internal/sys/errors`, the `GBerror`; created by `errors.Init`, which `db.Open` calls, so every program that opens the databases has it).
 
 - `gb_errors`
 
@@ -260,4 +260,4 @@ Table of the tracked errors (`internal/sys/errors`, the `GBerror`; created by `e
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `gb_errors` | append-only: one row per `GBerror` (created by `errors.New`), with its `op`, package, function, message, stack trace and a small `meta` JSON of debugging parameters. |
 
-Defined in `internal/sys/errors/sqlite/sql/schema.sql` (SQLite) and `internal/sys/errors/postgres/sql/schema.sql` (Postgres).
+Defined in `go/internal/sys/errors/sqlite/sql/schema.sql` (SQLite) and `go/internal/sys/errors/postgres/sql/schema.sql` (Postgres).

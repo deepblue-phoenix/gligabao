@@ -19,11 +19,11 @@ A program that embeds gligabao (see [Embedding in Go programs](../README.md#embe
 
 Not a callback, but also supplied by the embedding program: [admin UI extensions](admin-extensions.md) (`ServeOptions.AdminExtensions`) add views and UI to the admin page.
 
-Everything else (the remember queue, the stores, the LLM clients) lives under `internal/` and is not part of the public API; it cannot be hooked from outside the module.
+Everything else (the remember queue, the stores, the LLM clients) lives under `go/internal/` and is not part of the public API; it cannot be hooked from outside the module.
 
 ## Runtime and OnStart
 
-`gligabao.Runtime` (defined in package `gbruntime`, outside `internal/`) holds the clients gligabao assembled when the server started, so a hook reuses them instead of opening its own connections:
+`gligabao.Runtime` (defined in package `gbruntime`, outside `go/internal/`) holds the clients gligabao assembled when the server started, so a hook reuses them instead of opening its own connections:
 
 | Field | Meaning |
 |---|---|
@@ -89,7 +89,7 @@ type Hooks struct {
 }
 ```
 
-`gligabao.Hooks` and `gligabao.SystemEvent` are aliases of the types in the `monitoring` package, which is outside `internal/` so it can also be imported directly.
+`gligabao.Hooks` and `gligabao.SystemEvent` are aliases of the types in the `monitoring` package, which is outside `go/internal/` so it can also be imported directly.
 
 ### Behaviour
 

@@ -14,4 +14,4 @@ The per-user evals refactor (`../gloflow_emergence/docs/evals/eval-refactor.md`)
 - [ ] (Later) a user API for experiments, if wanted.
 
 ## How to pick it up
-Read `docs/cli.md` and `internal/api/evals/register.go`. Done when the commands work against a local daemon and the docs list them.
+Read `docs/cli.md` and `go/internal/api/evals/register.go`. Done when the commands work against a local daemon and the docs list them.

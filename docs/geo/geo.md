@@ -1,7 +1,7 @@
 # Geo
 
 Some entities are places: a city, a country, a region, a landmark. `remember` finds them and stores their coordinates, so the
-graph knows where things are. The code is the package `internal/memory/memory_geo` (the resolvers) and `memory_remember/remember_geo.go` (the
+graph knows where things are. The code is the package `go/internal/memory/memory_geo` (the resolvers) and `memory_remember/remember_geo.go` (the
 stage of the pipeline); the data is the table `gb_entity_geo`.
 
 `remember` does not wait for the geocoder: the places are resolved later by the [geo manager](#the-geo-manager) of the server (or at once with `geo_sync`). `query` uses it too, with the same switch: when the request asks for it, it finds the geo entities near the places of a question and gives them to the LLM that answers, within a radius you can set, and stores the places of the question it resolves (see [In `query`](#in-query)).
@@ -81,7 +81,7 @@ errors are logged, recorded in the trajectory and run log, and returned in `geo`
 
 ## The geo manager
 
-A server with geo on has ONE geo manager (`memory_geo.Manager`, `internal/memory/memory_geo/manager.go`): a single goroutine, started with the server and stopped with its context (not with a request's), that owns the resolver and asks it for one place at a time. A public geocoder allows one request per second, so the manager is also where that is kept, however many pipelines run. The server wraps its resolver in it (`ServeOptions.GeoResolver` or Nominatim); nothing else has to be set.
+A server with geo on has ONE geo manager (`memory_geo.Manager`, `go/internal/memory/memory_geo/manager.go`): a single goroutine, started with the server and stopped with its context (not with a request's), that owns the resolver and asks it for one place at a time. A public geocoder allows one request per second, so the manager is also where that is kept, however many pipelines run. The server wraps its resolver in it (`ServeOptions.GeoResolver` or Nominatim); nothing else has to be set.
 
 It has two queues, and **the query queue always wins**:
 

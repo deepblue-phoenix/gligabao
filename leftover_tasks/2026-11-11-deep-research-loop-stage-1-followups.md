@@ -4,7 +4,7 @@
 
 ## Context
 
-Stage 1 (`docs/agents/deep-research-loop-stage-1.md`, package `internal/agent_research/investigate`) added the state values, tools, tables, store and notes file. The investigative loop is stage 2 and is not connected: no agent uses `InvestigativeRegistry`. The points below were knowingly left.
+Stage 1 (`docs/agents/deep-research-loop-stage-1.md`, package `go/internal/agent_research/investigate`) added the state values, tools, tables, store and notes file. The investigative loop is stage 2 and is not connected: no agent uses `InvestigativeRegistry`. The points below were knowingly left.
 
 ## Remaining work
 
@@ -18,4 +18,4 @@ Stage 1 (`docs/agents/deep-research-loop-stage-1.md`, package `internal/agent_re
 
 ## How to pick it up
 
-`go test ./internal/agent_research/...`; for PostgreSQL set `POSTGRES_TEST_DSN` (see `internal/db/relational/dbtest`). Stage 2 is `docs/agents/deep-research-loop-stage-2.md`. Done when the checklist is empty and `./run_tests.sh` passes with PostgreSQL enabled.
+`go test ./internal/agent_research/...`; for PostgreSQL set `POSTGRES_TEST_DSN` (see `go/internal/db/relational/dbtest`). Stage 2 is `docs/agents/deep-research-loop-stage-2.md`. Done when the checklist is empty and `./run_tests.sh` passes with PostgreSQL enabled.

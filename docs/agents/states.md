@@ -102,7 +102,7 @@ The standalone binary [`gligabao_agent`](../deep-research-agent.md#the-standalon
 
 ## How the states are recorded
 
-The states are written by the manager of the research (`internal/agent_research/`). The agent reports each model call and tool run to an observer, and the manager turns them into state rows. The names are constants in `internal/agent_research/core/core.go`, and the investigative loop's names are in `internal/agent_research/investigate_core/loop_state.go`. Both tables are defined in `internal/agent_research/db/sqlite/sql/schema.sql` and `internal/agent_research/db/postgres/sql/schema.sql`.
+The states are written by the manager of the research (`go/internal/agent_research/`). The agent reports each model call and tool run to an observer, and the manager turns them into state rows. The names are constants in `go/internal/agent_research/core/core.go`, and the investigative loop's names are in `go/internal/agent_research/investigate_core/loop_state.go`. Both tables are defined in `go/internal/agent_research/db/sqlite/sql/schema.sql` and `go/internal/agent_research/db/postgres/sql/schema.sql`.
 
 A run of the Modal runner records the states its container reports, and the sub-agents' states inside it are imported with the sub-agent's name in front of the detail ([research.md](research.md#what-comes-back-the-import)).
 

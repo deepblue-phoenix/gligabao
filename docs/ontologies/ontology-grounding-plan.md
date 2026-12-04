@@ -13,7 +13,7 @@ How it works for users: [ontologies.md](ontologies.md). Companion todo (checklis
 - Grounding is off by default: it only runs when `ontology_grounding` is `true`.
 
 ## Where things stand (existing code)
-- `internal/memory/memory_ontology`: RDF/XML parser, classes + edges only; `internal/db/graph/{postgres,sqlite}/db_ontology.go`; `/v1/gb/ontologies` API (POST/PUT/GET); `docs/ontologies/ontologies.md` ("remember and query do not use them yet"). All of it is OWL-shaped (no properties, temporal flag, versions) and gets replaced.
+- `go/internal/memory/memory_ontology`: RDF/XML parser, classes + edges only; `go/internal/db/graph/{postgres,sqlite}/db_ontology.go`; `/v1/gb/ontologies` API (POST/PUT/GET); `docs/ontologies/ontologies.md` ("remember and query do not use them yet"). All of it is OWL-shaped (no properties, temporal flag, versions) and gets replaced.
 - Extraction: `memory_remember.Extract` (stage `StageExtractGraph`) gets entities/edges from the LLM with free-form types. Pipeline stages in `memory_remember/remember_pipeline.go` (extract, reconcile, load candidates, resolve edges, store, ...).
 - Closest precedent for a request flag wired through the pipeline: `classify_graph` (`memory_core.WithClassifyGraph`, table `gb_artifact_classes`).
 - `go.mod` has no YAML lib and no `santhosh-tekuri/jsonschema/v6`: both must be added.
@@ -21,7 +21,7 @@ How it works for users: [ontologies.md](ontologies.md). Companion todo (checklis
 
 ## Plan
 
-### 1. Package `internal/memory/memory_ontology` (rewritten around the Spec)
+### 1. Package `go/internal/memory/memory_ontology` (rewritten around the Spec)
 - Structs at the top of the file: `PropertyDef` (type, description, enum, pattern, required), `ClassDef` (subClassOf, description, properties, aliases), `RelationDef` (description, domain, range, temporal, properties, aliases), `Spec` (id, version, classes, relations).
 - `Parse(format, bytes) (Spec, error)`: YAML or JSON.
 - `Validate(Spec) []Problem` checks the ontology itself: `subClassOf` cycles, unknown parents, unknown domain/range classes, unknown property types, enum/pattern validity (regex compiles), alias collisions, conflicting property redefinition in a subclass.
@@ -81,7 +81,7 @@ type StrictSummary struct{ GroundingSummary; DroppedRatio float64; Violations []
 - Background re-validation worker on a major version bump.
 
 ## Implementation notes (0.216.0)
-- The pure part (Spec, Parse, Validate, Compile, merge, grounding, summaries) is the package `internal/memory/memory_ontology/ontospec`, with no database, so that `memory_core` can use its constants; the stored ontologies and the compiled ontology store are in `memory_ontology`.
+- The pure part (Spec, Parse, Validate, Compile, merge, grounding, summaries) is the package `go/internal/memory/memory_ontology/ontospec`, with no database, so that `memory_core` can use its constants; the stored ontologies and the compiled ontology store are in `memory_ontology`.
 - No `santhosh-tekuri/jsonschema` dependency: validation uses the compiled property validators (type, enum, pattern, required), and `ExtractionJSON` only builds the schema (a plain map) for the prompt. YAML is `gopkg.in/yaml.v3`.
 - The LLM client has no structured output, so in `strict` mode the schema is part of the prompt and the validation afterwards is the guarantee. In `annotate` mode the ontology is in the prompt too, as a guide the model may leave.
 - Names are compared ignoring case and non-alphanumerics, so the extraction's `snake_case` matches a `CamelCase` ontology. `subClassOf`, `domain` and `range` take a name or a list.

@@ -18,7 +18,7 @@ gligabao starts one **sargo** child process per instance. Sargo trains in memory
 
 ```
         load balancer ──► any instance (A, B, ...)
-                               │ handlers: internal/api/training, backend: internal/training/gcnii
+                               │ handlers: go/internal/api/training, backend: go/internal/training/gcnii
                                ▼
    ┌─────────────── shared ───────────────┐          ┌──────── per instance ────────┐
    │ database                             │          │ sargo (in memory + files)    │
@@ -42,7 +42,7 @@ Three rules make it consistent:
 
 ### `gb_model_train_jobs`: the training in the database
 
-One row per training (`internal/training/db`, schema in `sqlite/sql/schema.sql`):
+One row per training (`go/internal/training/db`, schema in `sqlite/sql/schema.sql`):
 
 | Column | Meaning |
 | --- | --- |
@@ -142,7 +142,7 @@ This one mechanism covers both a **new model from another instance** (the marker
 - **Reads are consistent, not instantaneous.** An instance learns of a new model on the next request that reaches it. A request being served while another instance finishes a training still answers with the model it started with.
 - **`/infer` always uses the latest model of the user.** Choosing an older row needs a per-model directory in sargo (see `leftover_tasks/2026-11-23-gcnii-weights-follow-ups.md`).
 - **A local weights directory does not scale out.** Without a bucket the "store" is a directory of the instance; use S3 for more than one instance.
-- **The 90 s staleness limit is a constant** (`beatStale` in `internal/api/model/weights.go`), not a setting.
+- **The 90 s staleness limit is a constant** (`beatStale` in `go/internal/api/model/weights.go`), not a setting.
 
 ## Operating it
 
@@ -156,10 +156,10 @@ This one mechanism covers both a **new model from another instance** (the marker
 
 | What | Where |
 | --- | --- |
-| Claim, watch, beat, record, sync, status merge | `internal/training/gcnii` (`lease.go`) |
-| Handlers that call them | `internal/api/model/model.go`, `dataset.go` |
-| Jobs table (SQL, SQLite and PostgreSQL) | `internal/training/db/{sqlite,postgres}/db_model_train_job.go`, `sql/schema.sql` |
-| Models table and its new columns | `internal/training/db/db_trained_model.go`, `model/trained_model.go` |
-| Weights store, restore, marker, job IDs | `internal/modeltrain/weights.go` |
+| Claim, watch, beat, record, sync, status merge | `go/internal/training/gcnii` (`lease.go`) |
+| Handlers that call them | `go/internal/api/model/model.go`, `dataset.go` |
+| Jobs table (SQL, SQLite and PostgreSQL) | `go/internal/training/db/{sqlite,postgres}/db_model_train_job.go`, `sql/schema.sql` |
+| Models table and its new columns | `go/internal/training/db/db_trained_model.go`, `model/trained_model.go` |
+| Weights store, restore, marker, job IDs | `go/internal/modeltrain/weights.go` |
 | Sargo reload on file change | `rust/sargo/src/gcnii/users.rs` (`weights_mtime`, `get`) |
-| Tests of the cluster behaviour | `internal/api/model/t_weights_test.go` (two instances sharing a database and a store), `internal/training/db/t_db_model_train_job_test.go` |
+| Tests of the cluster behaviour | `go/internal/api/model/t_weights_test.go` (two instances sharing a database and a store), `go/internal/training/db/t_db_model_train_job_test.go` |

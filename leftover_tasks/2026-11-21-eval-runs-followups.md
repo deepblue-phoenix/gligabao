@@ -5,7 +5,7 @@
 **Status**: open
 
 ## Context
-Step 4 of `../gloflow_emergence/docs/evals/eval-refactor.md` added `internal/evals/runmanager` and the owner-aware executor/rerunner. Some
+Step 4 of `../gloflow_emergence/docs/evals/eval-refactor.md` added `go/internal/evals/runmanager` and the owner-aware executor/rerunner. Some
 parts were left out because they belong to later steps or are tuning.
 
 ## Remaining work

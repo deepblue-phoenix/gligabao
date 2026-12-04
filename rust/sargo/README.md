@@ -43,7 +43,7 @@ With `[gcnii] models_dir` set (gligabao sets it, through `$SARGO_GCNII_MODELS_DI
 - `POST /v1/gcnii/train/cancel` with `{"user_id"}` stops that user's training at its next batch (`202`, the job ends `cancelled`, the user's previous model is kept; `409` if the user is not training). A finished training replaces the user's model.
 - `POST /v1/gcnii/infer`, `/embed` and `/link` take an optional `"user_id"`: with it they use that user's model (`404` if the user has none), without it the global `[gcnii] weights` model.
 
-gligabao's Go side (`internal/sargo/gcnii.go`, `internal/api/model`) starts sargo once at startup and then only calls these endpoints; see `docs/gcnii.md`.
+gligabao's Go side (`go/internal/sargo/gcnii.go`, `go/internal/api/model`) starts sargo once at startup and then only calls these endpoints; see `docs/gcnii.md`.
 
 ## gcnii-core: the model for environments without an OS
 
@@ -64,7 +64,7 @@ build machine; without `--sargo`, `bin/` only holds `.gitkeep` and the gligabao 
   start if the binary has no sargo or sargo fails to start. sargo gets the `anthropic_api_key` / `openai_api_key` of the config as
   `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (so keys from a secret store work); it listens on `server.address` of its config
   (default `127.0.0.1:8431`). The same for `gligabao.Mount`.
-- In Go, `sargo.StartServer(ctx, sargo.ServerOptions{ConfigPath: ...})` (`internal/sargo/server.go`) does the same in the
+- In Go, `sargo.StartServer(ctx, sargo.ServerOptions{ConfigPath: ...})` (`go/internal/sargo/server.go`) does the same in the
   background: it waits for `GET /health` and returns a `*Server` with a ready `Client`; `Stop` kills the child and removes the files.
   The address of the client is `server.address` of the config in use.
 

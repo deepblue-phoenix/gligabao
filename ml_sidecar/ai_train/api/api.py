@@ -14,7 +14,7 @@ Endpoints:
     GET  /research/job_events?job_id=[&from=N]                   -> SSE stream of the research job's events (same protocol as the training job's)
     POST /research/job_cancel  {job_id}                          -> asks the job to stop (200, 404 unknown job, 409 already over)
     GET  /research/job_export?job_id=                            -> the file the agent handed back when its job ended (a ZIP archive,
-                                       see internal/db/dbexport), streamed; 404 if the job has none. Its size and SHA-256 are in the
+                                       see go/internal/db/dbexport), streamed; 404 if the job has none. Its size and SHA-256 are in the
                                        "export" field of the job's final event
     POST /infer/query                  {prompt, max_tokens?, temperature?, model_size?, model_path?}
                                        model_path ("trained/<job id>", the path of a trained model that a completed job reported)

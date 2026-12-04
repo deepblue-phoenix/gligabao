@@ -1,6 +1,6 @@
 # The pipeline of `remember` and `query`
 
-`remember` ([remember/remember.md](remember/remember.md)) and `query` ([query/query.md](query/query.md)) are two different operations, but they are built the same way: each is a **pipeline**, a fixed list of named **stages** that run one after the other on the state of one call, and each call leaves a **run log**, a row that says how every stage went. This page describes that common pattern. What each stage of each operation does is in its own page; the code of the pattern is the package `internal/memory/memory_pipeline`.
+`remember` ([remember/remember.md](remember/remember.md)) and `query` ([query/query.md](query/query.md)) are two different operations, but they are built the same way: each is a **pipeline**, a fixed list of named **stages** that run one after the other on the state of one call, and each call leaves a **run log**, a row that says how every stage went. This page describes that common pattern. What each stage of each operation does is in its own page; the code of the pattern is the package `go/internal/memory/memory_pipeline`.
 
 The image pipeline ([images.md](images.md)) does not use it, and has no run log.
 
@@ -117,11 +117,11 @@ To add a whole **operation** with the same pattern: a package with its `job`, it
 
 | | |
 | - | - |
-| `internal/memory/memory_pipeline/pipeline.go` | `Stage`, `Each`, `Policy`, `Stop`, `Observer`, `Run`, `Names` |
-| `internal/memory/memory_core/memory_core.go` | `WithInferenceSink`, `RecordRun`, `NoteInference` |
-| `internal/memory/memory_remember/remember_pipeline.go`, `runlog.go` | the remember pipeline and its run log |
-| `internal/memory/memory_temporal/` | the temporal reconciliation of the reconcile stages (`ResolveEdges`, `LoadCandidates`, `StoreEdges`, `ApplyReference`) |
-| `internal/memory/memory_query/query.go`, `runlog.go` | the query pipeline and its run log |
-| `internal/db/relational/model/{remember_run,query_run}.go` | the run types and their stage definitions |
-| `internal/api/admin/{remember_runs,query_runs}.go` | the admin API |
+| `go/internal/memory/memory_pipeline/pipeline.go` | `Stage`, `Each`, `Policy`, `Stop`, `Observer`, `Run`, `Names` |
+| `go/internal/memory/memory_core/memory_core.go` | `WithInferenceSink`, `RecordRun`, `NoteInference` |
+| `go/internal/memory/memory_remember/remember_pipeline.go`, `runlog.go` | the remember pipeline and its run log |
+| `go/internal/memory/memory_temporal/` | the temporal reconciliation of the reconcile stages (`ResolveEdges`, `LoadCandidates`, `StoreEdges`, `ApplyReference`) |
+| `go/internal/memory/memory_query/query.go`, `runlog.go` | the query pipeline and its run log |
+| `go/internal/db/relational/model/{remember_run,query_run}.go` | the run types and their stage definitions |
+| `go/internal/api/admin/{remember_runs,query_runs}.go` | the admin API |
 | `admin_ui/src/runs.ts` | the admin views |

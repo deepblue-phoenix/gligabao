@@ -16,7 +16,7 @@ Builds rust/sargo in release mode (for this machine: Linux, macOS or Windows).
                (needs `sudo apt install -y musl-tools` on Ubuntu). macOS: target <arch>-apple-darwin.
                Windows: MSVC with a static C runtime.
                Output: rust/sargo/target/<rust target triple>/release/sargo
-  --embed      implies --static, then copies the binary to rust/sargo/bin/sargo, where rust/sargo/embed.go embeds it
+  --embed      implies --static, then copies the binary to go/sargoembed/bin/sargo, where go/sargoembed/embed.go embeds it
                into the gligabao binary the next time that is built (run_build.sh --sargo does both steps).
   -h, --help   show this help and exit
 
