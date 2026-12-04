@@ -13,9 +13,9 @@ pub enum Error {
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
-            Error::Shape => "gcnii-core: a slice or the graph has the wrong shape",
-            Error::Buffer => "gcnii-core: the work buffer is too short",
-            Error::Inference => "gcnii-core: the workspace was made for inference",
+            Error::Shape => "graph-core: a slice or the graph has the wrong shape",
+            Error::Buffer => "graph-core: the work buffer is too short",
+            Error::Inference => "graph-core: the workspace was made for inference",
         })
     }
 }

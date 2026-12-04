@@ -13,10 +13,10 @@
 //! Layout: [features][nodes], row-major. The model is immutable: `example_grads` returns the gradients of one
 //! example and `sgd_step` returns the updated model (see `train.rs`).
 //!
-//! GATII* (`cfg.attention`): P̃ is replaced by attention weights, A_l = (1-α) Att_l(H_{l-1}) H_{l-1} (`gcnii-core/src/gatii/attention.rs`, one head, its
+//! GATII* (`cfg.attention`): P̃ is replaced by attention weights, A_l = (1-α) Att_l(H_{l-1}) H_{l-1} (`graph-core/src/gatii/attention.rs`, one head, its
 //! vector a_l = [a_src, a_dst] is a parameter of layer l). Everything else is the same.
 //!
-//! The maths (forward, backward) is the `gcnii-core` crate, which runs on buffers it is given; this file is the `Vec` side of it: it makes
+//! The maths (forward, backward) is the `graph-core` crate, which runs on buffers it is given; this file is the `Vec` side of it: it makes
 //! the buffers (the work buffer, the flat parameters, the CSR of the graph), calls the core, and gives back `Vec`s.
 //!
 //! Parameter tensors, in this order (the order of the weights file, `weights.rs`): w0, b0, W1 of layers 1..depth,
@@ -25,10 +25,10 @@
 use super::features::TypeVocab;
 use super::graph::Graph;
 use super::math::Rng;
-use gcnii_core::{workspace_len, Dims, Gradients, Input, LinkGradients, LinkTask, Workspace};
+use graph_core::{workspace_len, Dims, Gradients, Input, LinkGradients, LinkTask, Workspace};
 
-pub use gcnii_core::link::LINK_INIT_SCALE;
-pub use gcnii_core::{ALPHA, LAMBDA};
+pub use graph_core::link::LINK_INIT_SCALE;
+pub use graph_core::{ALPHA, LAMBDA};
 
 pub const DEFAULT_HIDDEN: usize = 16;
 pub const DEFAULT_DEPTH: usize = 16;
@@ -42,7 +42,7 @@ pub struct ModelConfig {
     pub hidden: usize,
     /// Number of graph layers (message passing steps).
     pub depth: usize,
-    /// GATII*: learned graph attention (`gcnii-core/src/gatii/attention.rs`) instead of the fixed P̃ in every layer.
+    /// GATII*: learned graph attention (`graph-core/src/gatii/attention.rs`) instead of the fixed P̃ in every layer.
     pub attention: bool,
 }
 
@@ -59,7 +59,7 @@ pub struct Cache {
     pub last_h: Vec<f32>,
 }
 
-/// The adjacency of a graph as the CSR buffers of `gcnii_core::Graph`.
+/// The adjacency of a graph as the CSR buffers of `graph_core::Graph`.
 struct Csr {
     row_ptr: Vec<u32>,
     col: Vec<u32>,
@@ -82,8 +82,8 @@ impl Csr {
         }
     }
 
-    fn graph(&self) -> gcnii_core::Graph<'_> {
-        gcnii_core::Graph::new(&self.row_ptr, &self.col, &self.val).expect("a Graph is a valid CSR")
+    fn graph(&self) -> graph_core::Graph<'_> {
+        graph_core::Graph::new(&self.row_ptr, &self.col, &self.val).expect("a Graph is a valid CSR")
     }
 }
 
@@ -129,7 +129,7 @@ impl GcniiStar {
             link: None,
         };
         let mut flat = vec![0.0; empty.dims().params_len()];
-        gcnii_core::init_params(&empty.dims(), rng, &mut flat);
+        graph_core::init_params(&empty.dims(), rng, &mut flat);
         GcniiStar {
             params: empty.split(&flat),
             ..empty
@@ -139,7 +139,7 @@ impl GcniiStar {
     /// The same model with a new, untrained link head: a scaled cosine scorer, so training starts from the cosine method and improves on it.
     pub fn with_new_link_head(self, rng: &mut Rng) -> GcniiStar {
         let mut head = vec![0.0; self.cfg.hidden + 1];
-        gcnii_core::link::init_link_head(rng, &mut head);
+        graph_core::link::init_link_head(rng, &mut head);
         GcniiStar {
             link: Some(head),
             ..self
@@ -215,7 +215,7 @@ impl GcniiStar {
             hidden: self.cfg.hidden,
             depth: self.cfg.depth,
             classes: self.cfg.classes,
-            attention: self.cfg.attention,
+            kind: if self.cfg.attention { graph_core::Kind::Gatii } else { graph_core::Kind::Gcnii },
         }
     }
 
@@ -341,10 +341,10 @@ impl GcniiStar {
         (self.split(&flat), probes.map_or_else(Vec::new, |p| p.chunks(hn).map(|c| c.to_vec()).collect()))
     }
 
-    /// Plain SGD (`gcnii_core::sgd_step`): returns the model with `params - lr * grads`.
+    /// Plain SGD (`graph_core::sgd_step`): returns the model with `params - lr * grads`.
     pub fn sgd_step(self, grads: &Grads, lr: f32) -> GcniiStar {
         let mut flat = Self::join(&self.params);
-        gcnii_core::sgd_step(&mut flat, &Self::join(grads), lr);
+        graph_core::sgd_step(&mut flat, &Self::join(grads), lr);
         GcniiStar {
             params: self.split(&flat),
             ..self

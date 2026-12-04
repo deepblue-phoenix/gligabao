@@ -1,0 +1,9 @@
+[package]
+name = "graph-core"
+version = "0.1.0"
+edition = "2021"
+description = "GCNII*, GATII* (GCNII* with graph attention) and GraphGPS: forward and backward on caller-provided buffers. no_std, no allocator."
+
+# The only dependency: libm, for expf / logf / sqrtf, which `core` does not have.
+[dependencies]
+libm = "0.2"

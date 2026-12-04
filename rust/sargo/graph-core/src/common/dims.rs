@@ -1,16 +1,20 @@
 //! The size of a model and the layout of its flat parameters. The tensors every model has are laid out here; the tensors of one model
-//! only (the attention vectors of GATII*) are laid out by that model, after these.
+//! only (the attention vectors of GATII*, the tensors of GraphGPS) are laid out by that model, after these.
 
 use super::dispatch;
 use core::ops::Range;
 
-/// Which model a `Dims` describes. Chosen by `Dims::attention`.
+/// Which model a `Dims` describes. Chosen by `Dims::kind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
 pub enum Kind {
     /// GCNII*: the fixed propagation Â of every layer (`crate::gcnii`).
     Gcnii,
     /// GATII*: learned graph attention in every layer (`crate::gatii`).
     Gatii,
+    /// GraphGPS: in every layer a GCNII* layer (local) in parallel with multi-head self-attention over all the nodes (global), then
+    /// LayerNorm and an FFN; RWSE as extra input (`crate::graphgps`).
+    GraphGps,
 }
 
 /// The size of a model.
@@ -25,21 +29,13 @@ pub struct Dims {
     pub depth: usize,
     /// Number of outputs (classes).
     pub classes: usize,
-    /// GATII*: learned attention in every layer (`false`: GCNII*).
-    pub attention: bool,
+    /// The model: GCNII*, GATII* or GraphGPS.
+    pub kind: Kind,
 }
 
 impl Dims {
-    pub fn kind(&self) -> Kind {
-        if self.attention {
-            Kind::Gatii
-        } else {
-            Kind::Gcnii
-        }
-    }
-
     /// The shared tensors of the flat parameters, in this order: `w0`, `b0`, `w1` and `w2` of every layer, `wo`, `bo`; then the tensors of
-    /// the model (`gatii::att` for GATII*). `l` is 1-based.
+    /// the model (`gatii::att` for GATII*, `graphgps` for GraphGPS). `l` is 1-based.
     pub fn w0(&self) -> Range<usize> {
         0..self.hidden * self.in_features
     }

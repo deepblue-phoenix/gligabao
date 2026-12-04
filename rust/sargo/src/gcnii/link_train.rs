@@ -127,7 +127,7 @@ pub struct LinkGrads {
 }
 
 /// Forward and backward of the link loss of one example, every gradient multiplied by `scale` (1 / graphs of the batch). The maths is
-/// `gcnii_core::Workspace::link_grads`.
+/// `graph_core::Workspace::link_grads`.
 pub fn link_grads(model: &GcniiStar, ex: &LinkExample, with_encoder: bool, scale: f32) -> Result<LinkGrads, String> {
     let (loss, correct, head, encoder) = model.link_grads(&ex.graph, &ex.x, &ex.pairs, with_encoder, scale)?;
     Ok(LinkGrads {

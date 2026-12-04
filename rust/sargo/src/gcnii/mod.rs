@@ -1,7 +1,7 @@
 //! GCNII*: a graph classifier (the untied variant of GCNII), trained and run on the CPU. Ported from the
 //! deepblue engine (baby_thinker); only the GCNII* model type is here, the weights files are compatible.
 //!
-//!   model.rs     the model: the `Vec` side of `gcnii-core` (../../gcnii-core, the maths: forward, backward, GATII* attention, no_std,
+//!   model.rs     the model: the `Vec` side of `graph-core` (../../graph-core, the maths: forward, backward, GATII* attention, no_std,
 //!                no allocator), SGD step (immutable, pure functions)
 //!   graph.rs     the graph, its normalized adjacency, the JSON graph document
 //!   features.rs  graph -> initial matrix X, node type vocabulary
@@ -13,7 +13,7 @@
 //!   link_train.rs  training the link head, next to the classification training
 //!   link_eval.rs   testing both ways to predict links on held-out nodes
 //!   weights.rs   the weights file
-//!   math.rs      RNG, softmax, argmax (from gcnii-core)
+//!   math.rs      RNG, softmax, argmax (from graph-core)
 //!   users.rs     one model per user id: training on request (background thread), the models on disk and in memory
 //!   cli.rs       `sargo gcnii train|eval|infer`
 //!

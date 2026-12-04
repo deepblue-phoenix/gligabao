@@ -83,13 +83,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gcnii-core"
-version = "0.1.0"
-dependencies = [
- "libm",
-]
-
-[[package]]
 name = "getrandom"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -98,6 +91,13 @@ dependencies = [
  "cfg-if",
  "libc",
  "wasi",
+]
+
+[[package]]
+name = "graph-core"
+version = "0.1.0"
+dependencies = [
+ "libm",
 ]
 
 [[package]]
@@ -358,7 +358,7 @@ dependencies = [
 name = "sargo"
 version = "0.1.0"
 dependencies = [
- "gcnii-core",
+ "graph-core",
  "serde",
  "serde_json",
  "toml",

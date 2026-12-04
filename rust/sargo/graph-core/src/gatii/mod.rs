@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn attention_vectors_follow_the_shared_tensors_one_per_layer() {
-        let d = Dims { in_features: 4, hidden: 5, depth: 3, classes: 3, attention: true };
+        let d = Dims { in_features: 4, hidden: 5, depth: 3, classes: 3, kind: crate::Kind::Gatii };
         assert_eq!(att(&d, 1).start, d.bo().end);
         assert!((1..d.depth).all(|l| att(&d, l).end == att(&d, l + 1).start));
         assert_eq!(att(&d, d.depth).end, d.params_len());
@@ -57,7 +57,7 @@ mod tests {
 
     #[test]
     fn init_touches_only_the_attention_vectors() {
-        let d = Dims { in_features: 4, hidden: 5, depth: 3, classes: 3, attention: true };
+        let d = Dims { in_features: 4, hidden: 5, depth: 3, classes: 3, kind: crate::Kind::Gatii };
         let mut p = std::vec![0.0; d.params_len()];
         init_attention(&d, &mut Rng::new(1), &mut p);
         assert!(p[..d.bo().end].iter().all(|v| *v == 0.0));

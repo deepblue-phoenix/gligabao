@@ -9,11 +9,11 @@ edition = "2021"
 #   (the Rust standard library has no HTTP client and no TLS).
 # The HTTP *server* uses only the standard library (see src/http_server.rs).
 [workspace]
-members = ["gcnii-core"]
+members = ["graph-core"]
 
 [dependencies]
-# gcnii-core: the GCNII* / GATII* model, no_std and without an allocator (gcnii-core/src/lib.rs).
-gcnii-core = { path = "gcnii-core" }
+# graph-core: the GCNII* / GATII* model, no_std and without an allocator (graph-core/src/lib.rs).
+graph-core = { path = "graph-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = "2"

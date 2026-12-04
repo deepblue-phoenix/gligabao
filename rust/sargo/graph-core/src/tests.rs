@@ -4,8 +4,8 @@ use super::*;
 use std::vec;
 use std::vec::Vec;
 
-fn dims(attention: bool) -> Dims {
-    Dims { in_features: 4, hidden: 5, depth: 3, classes: 3, attention }
+fn dims(kind: Kind) -> Dims {
+    Dims { in_features: 4, hidden: 6, depth: 3, classes: 3, kind }
 }
 
 /// The path 0-1-2-3-4 plus the edges 0-4 and 1-3: CSR with the self loops, normalized.
@@ -25,6 +25,8 @@ fn graph() -> (Vec<u32>, Vec<u32>, Vec<f32>) {
     normalize(&row_ptr, &col, &mut val);
     (row_ptr, col, val)
 }
+
+const KINDS: [Kind; 3] = [Kind::Gcnii, Kind::Gatii, Kind::GraphGps];
 
 fn params(d: &Dims) -> Vec<f32> {
     (0..d.params_len()).map(|i| (((i * 7919) % 211) as f32 / 211.0 - 0.5) * 0.8).collect()
@@ -46,8 +48,8 @@ fn loss(d: &Dims, p: &[f32], g: &Graph, x: &[f32], label: usize) -> f32 {
 
 #[test]
 fn gradients_match_finite_differences() {
-    for attention in [false, true] {
-        let d = dims(attention);
+    for kind in KINDS {
+        let d = dims(kind);
         let (rp, col, val) = graph();
         let g = Graph::new(&rp, &col, &val).unwrap();
         let (p, x) = (params(&d), x(&d, g.n));
@@ -66,15 +68,15 @@ fn gradients_match_finite_differences() {
                 loss(&d, &q, &g, &x, 1)
             };
             let num = (at(eps) - at(-eps)) / (2.0 * eps);
-            assert!((num - grads[i]).abs() < 2e-3 + 0.05 * num.abs(), "attention {attention}, param {i}: numeric {num}, analytic {}", grads[i]);
+            assert!((num - grads[i]).abs() < 2e-3 + 0.05 * num.abs(), "{kind:?}, param {i}: numeric {num}, analytic {}", grads[i]);
         }
     }
 }
 
 #[test]
 fn inference_and_training_buffers_agree_and_the_small_one_is_small() {
-    for attention in [false, true] {
-        let d = dims(attention);
+    for kind in KINDS {
+        let d = dims(kind);
         let (rp, col, val) = graph();
         let g = Graph::new(&rp, &col, &val).unwrap();
         let (p, x) = (params(&d), x(&d, g.n));
@@ -91,7 +93,7 @@ fn inference_and_training_buffers_agree_and_the_small_one_is_small() {
 
 #[test]
 fn errors() {
-    let d = dims(false);
+    let d = dims(Kind::Gcnii);
     let (rp, col, val) = graph();
     let g = Graph::new(&rp, &col, &val).unwrap();
     let (p, x) = (params(&d), x(&d, g.n));
@@ -108,12 +110,12 @@ fn errors() {
 
 #[test]
 fn the_c_abi_gives_the_same_numbers() {
-    let d = dims(true);
+    let d = dims(Kind::Gatii);
     let (rp, col, val) = graph();
     let g = Graph::new(&rp, &col, &val).unwrap();
     let (p, x) = (params(&d), x(&d, g.n));
     let mut work = vec![0.0f32; ffi::gcnii_workspace_len(&d, g.n, g.nnz(), true)];
-    let (mut logits, mut emb, mut grads, mut l) = ([0.0f32; 3], [0.0f32; 5], vec![0.0f32; p.len()], 0.0f32);
+    let (mut logits, mut emb, mut grads, mut l) = ([0.0f32; 3], [0.0f32; 6], vec![0.0f32; p.len()], 0.0f32);
     unsafe {
         let r = ffi::gcnii_forward(&d, p.as_ptr(), rp.as_ptr(), g.n, col.as_ptr(), val.as_ptr(), x.as_ptr(), work.as_mut_ptr(), work.len(), logits.as_mut_ptr(), emb.as_mut_ptr());
         assert_eq!(r, 0);

@@ -36,10 +36,10 @@ RUN cd go && go mod download
 COPY admin_ui/package.json admin_ui/package-lock.json admin_ui/
 RUN cd admin_ui && npm ci
 COPY rust/sargo/Cargo.toml rust/sargo/Cargo.lock rust/sargo/
-COPY rust/sargo/gcnii-core/Cargo.toml rust/sargo/gcnii-core/
-RUN mkdir -p rust/sargo/src rust/sargo/gcnii-core/src && echo 'fn main() {}' > rust/sargo/src/main.rs \
-    && echo '' > rust/sargo/gcnii-core/src/lib.rs \
-    && cd rust/sargo && cargo fetch --locked; rm -rf rust/sargo/src rust/sargo/gcnii-core/src
+COPY rust/sargo/graph-core/Cargo.toml rust/sargo/graph-core/
+RUN mkdir -p rust/sargo/src rust/sargo/graph-core/src && echo 'fn main() {}' > rust/sargo/src/main.rs \
+    && echo '' > rust/sargo/graph-core/src/lib.rs \
+    && cd rust/sargo && cargo fetch --locked; rm -rf rust/sargo/src rust/sargo/graph-core/src
 
 COPY . .
 RUN python3 ops/build.py all --sargo

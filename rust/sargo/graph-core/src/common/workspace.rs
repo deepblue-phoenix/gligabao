@@ -1,9 +1,11 @@
 //! The work buffer and the passes both models share: the input projection H0, the layers, the mean pooling, the head, and their backward.
 //! What differs between the models is only the propagation of a layer (`gcnii::propagate` / `gatii::propagate`, and their backward) and the
-//! tensors and buffers of GATII* attention; those are dispatched on `Dims::kind`.
+//! tensors and buffers of GATII* attention, and GraphGPS' extra steps (its RWSE input and, after the GCNII* step of every layer, its
+//! global attention + norm + FFN block); those are dispatched on `Dims::kind`.
 
 use super::dispatch::Layer;
-use super::{argmax, beta, dispatch, softmax, Dims, Error, Gradients, Graph, Input, ALPHA};
+use super::{argmax, beta, dispatch, softmax, Dims, Error, Gradients, Graph, Input, Kind, ALPHA};
+use crate::graphgps::{self, block, rwse};
 
 /// How the work buffer is divided, in floats.
 struct Sizes {
@@ -21,6 +23,10 @@ struct Sizes {
     dpooled: usize,
     // GATII* attention: the scratch of its forward and backward (0 for GCNII*). Its alpha is the field above.
     scratch: usize,
+    // GraphGPS (0 for the other models): the kept floats of the layers, the RWSE input, the scratch (`graphgps::buffers`)
+    gps_layer: usize,
+    gps_global: usize,
+    gps_scratch: usize,
 }
 
 impl Sizes {
@@ -31,6 +37,7 @@ impl Sizes {
         let (layers, h_slots) = if training { (d.depth, d.depth + 1) } else { (1, 3) };
         let t = |v: usize| if training { v } else { 0 };
         let (alpha, scratch) = dispatch::buffers(d, layers, n, nnz);
+        let (gps_layer, gps_global, gps_scratch) = dispatch::gps_buffers(d, layers, n, training);
         Sizes {
             h: h_slots * hn,
             a: layers * hn,
@@ -44,11 +51,14 @@ impl Sizes {
             dlogits: t(d.classes),
             dpooled: t(d.hidden),
             scratch,
+            gps_layer,
+            gps_global,
+            gps_scratch,
         }
     }
 
     fn total(&self) -> usize {
-        self.h + self.a + self.alpha + self.pooled + self.logits + self.dh + self.dz + self.da + self.dh0 + self.dlogits + self.dpooled + self.scratch
+        self.h + self.a + self.alpha + self.pooled + self.logits + self.dh + self.dz + self.da + self.dh0 + self.dlogits + self.dpooled + self.scratch + self.gps_layer + self.gps_global + self.gps_scratch
     }
 }
 
@@ -87,6 +97,9 @@ pub struct Workspace<'a> {
     pub(crate) dlogits: &'a mut [f32],
     pub(crate) dpooled: &'a mut [f32],
     pub(crate) scratch: &'a mut [f32],
+    pub(crate) gps_layer: &'a mut [f32],
+    pub(crate) gps_global: &'a mut [f32],
+    pub(crate) gps_scratch: &'a mut [f32],
 }
 
 /// The slots of `h` before and after slot `out`, and the slot `out` itself: `h` borrowed once mutably, once for the rest.
@@ -130,6 +143,9 @@ impl<'a> Workspace<'a> {
             dlogits: take(b, s.dlogits),
             dpooled: take(b, s.dpooled),
             scratch: take(b, s.scratch),
+            gps_layer: take(b, s.gps_layer),
+            gps_global: take(b, s.gps_global),
+            gps_scratch: take(b, s.gps_scratch),
         })
     }
 
@@ -189,12 +205,19 @@ impl<'a> Workspace<'a> {
         let (d, n) = (self.d, self.n);
         let (hidden, fin) = (d.hidden, d.in_features);
         let hn = hidden * n;
-        // H0 = ReLU(W0 X + b0)
+        let gps = d.kind == Kind::GraphGps;
+        let (z, ru) = self.gps_global.split_at_mut(if gps { graphgps::K * n } else { 0 });
+        if gps {
+            rwse::compute(g, z, self.gps_scratch);
+            rwse::hidden_layer(&d, p, z, n, ru);
+        }
+        // H0 = ReLU(W0 X + b0 (+ the RWSE MLP for GraphGPS))
         let (w0, b0) = (&p[d.w0()], &p[d.b0()]);
         for f in 0..hidden {
             for i in 0..n {
                 let s: f32 = (0..fin).map(|k| w0[f * fin + k] * x[k * n + i]).sum();
-                self.h[f * n + i] = (s + b0[f]).max(0.0);
+                let r = if gps { rwse::term(&d, p, ru, n, f, i) } else { 0.0 };
+                self.h[f * n + i] = (s + b0[f] + r).max(0.0);
             }
         }
         for l in 1..=d.depth {
@@ -214,6 +237,11 @@ impl<'a> Workspace<'a> {
                     let t: f32 = (0..hidden).map(|k| w1[f * hidden + k] * a[k * n + i] + w2[f * hidden + k] * ALPHA * h0[k * n + i]).sum();
                     o[f * n + i] = ((1.0 - b) * (a[f * n + i] + ALPHA * h0[f * n + i]) + b * t).max(0.0);
                 }
+            }
+            // GraphGPS: o was the local branch, it becomes the output of the block (global attention, norm, FFN)
+            if gps {
+                let per = graphgps::buffers(&d, 1, n, false).0;
+                graphgps::block::forward(&d, p, l, hp, o, &mut self.gps_layer[ai * per..(ai + 1) * per], n, self.gps_scratch);
             }
         }
         let last = self.hslot(d.depth) * hn;
@@ -289,12 +317,20 @@ impl<'a> Workspace<'a> {
         if grads.len() != p.len() || probes.as_ref().is_some_and(|pr| pr.len() != (d.depth + 1) * hn) {
             return Err(Error::Shape);
         }
-        let Workspace { h, a, alpha, dh, dz, da, dh0, scratch, .. } = self;
+        let Workspace { h, a, alpha, dh, dz, da, dh0, scratch, gps_layer, gps_global, gps_scratch, .. } = self;
+        let gps = d.kind == Kind::GraphGps;
+        let per_gps = if gps { graphgps::buffers(&d, 1, n, false).0 } else { 0 };
         dh0.fill(0.0);
         // LAYERS, last to first. `dh` is the gradient of the chain path, `dh0` collects the gradient of H0 from the residual paths.
         for l in (1..=d.depth).rev() {
             let b = beta(l);
-            let (hl, hp, h0, al) = (&h[l * hn..(l + 1) * hn], &h[(l - 1) * hn..l * hn], &h[..hn], &a[(l - 1) * hn..l * hn]);
+            let (hp, h0, al) = (&h[(l - 1) * hn..l * hn], &h[..hn], &a[(l - 1) * hn..l * hn]);
+            // GraphGPS: back through the block first; dh becomes the gradient of the local branch, whose ReLU mask is the kept local output
+            let kept = &mut gps_layer[(l - 1) * per_gps..l * per_gps];
+            if gps {
+                block::backward(&d, p, l, hp, kept, dh, grads, gps_scratch, n);
+            }
+            let hl = if gps { block::local(kept, hidden, n) } else { &h[l * hn..(l + 1) * hn] };
             // RELU MASK: dZ = dH ⊙ 1[H^(l) > 0]
             for i in 0..hn {
                 dz[i] = if hl[i] <= 0.0 { 0.0 } else { dh[i] };
@@ -328,6 +364,9 @@ impl<'a> Workspace<'a> {
             let per = alpha_per_layer(&d, g);
             let alpha = &alpha[(l - 1) * per..l * per];
             dispatch::propagate_backward(&Layer { dims: &d, l, params: p, graph: *g, h: hp }, alpha, da, dz, grads, scratch);
+            if gps {
+                dz.iter_mut().zip(block::dx(gps_scratch, hidden, n)).for_each(|(g, e)| *g += e);
+            }
             core::mem::swap(dh, dz);
         }
         // H0 MERGE: chain gradient + residual gradients, then the ReLU mask of H0 (into `dh`)
@@ -339,6 +378,11 @@ impl<'a> Workspace<'a> {
             if h[i] <= 0.0 {
                 dh[i] = 0.0;
             }
+        }
+        // RWSE MLP (GraphGPS): the pre-activation of H0 has the gradient `dh`
+        if gps {
+            let (z, ru) = gps_global.split_at(graphgps::K * n);
+            rwse::backward(&d, p, z, ru, dh, n, grads, dz);
         }
         // INPUT PROJECTION: db0 = Σ_nodes dZ0, dW0 = dZ0 Xᵀ
         for f in 0..hidden {

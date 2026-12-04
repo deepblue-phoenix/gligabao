@@ -1,5 +1,5 @@
 //! What both models share: the graph, the features, the RNG, the link head, the size and parameter layout, the work buffer with the
-//! layer loop, the C ABI. A model's own part is in `crate::gcnii` and `crate::gatii`; `dispatch.rs` is the only file here that calls them.
+//! layer loop, the C ABI. A model's own part is in `crate::gcnii`, `crate::gatii` and `crate::graphgps`; `dispatch.rs` is the only file here that calls them.
 
 pub mod dims;
 pub mod dispatch;

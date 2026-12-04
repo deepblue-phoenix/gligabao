@@ -20,7 +20,7 @@ mod tests {
 
     #[test]
     fn has_no_tensors_beyond_the_shared_ones() {
-        let d = Dims { in_features: 4, hidden: 5, depth: 3, classes: 3, attention: false };
+        let d = Dims { in_features: 4, hidden: 5, depth: 3, classes: 3, kind: crate::Kind::Gcnii };
         assert_eq!(d.params_len(), d.bo().end);
     }
 }

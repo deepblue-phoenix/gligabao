@@ -5,6 +5,16 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.262.0] - 2026-12-05
+
+### Added
+
+- GraphGPS, the third graph model of the sargo core (`rust/sargo/graph-core/src/graphgps/`): RWSE input (random-walk return probabilities, 16 steps), then per layer the GCNII* layer (local) in parallel with multi-head self-attention over all the nodes (global), `LayerNorm(local + global + input)` and a 2x GELU FFN with residual. Selected with `Dims { kind: Kind::GraphGps, .. }`; forward, backward (checked against finite differences) and the C ABI work like for the other two models. The attention works row by row, so memory stays O(n * hidden) (time O(n^2 * hidden)); meant for graphs up to about 2000 nodes. Not yet selectable from the sargo CLI, the HTTP API or the weights files.
+
+### Changed
+
+- The crate `gcnii-core` is renamed `graph-core` (`rust/sargo/graph-core`, Rust name `graph_core`), since it now holds more than the GCNII family. **Breaking for Rust code that uses the crate directly:** `Dims::attention: bool` is replaced by `Dims::kind: Kind` (`Gcnii`, `Gatii`, `GraphGps`; `Kind` is `repr(C)`). The C function names (`gcnii_*`) are unchanged. Docs under `docs/graph_algo/` still use the old name until the next docs update.
+
 ## [0.261.2] - 2026-12-04
 
 ### Changed
