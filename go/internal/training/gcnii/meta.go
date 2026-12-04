@@ -19,8 +19,10 @@ type Meta struct {
 	// Hidden and Depth are the settings of the network as the request gave them (0: sargo's default).
 	Hidden int `json:"hidden,omitempty"`
 	Depth  int `json:"depth,omitempty"`
-	// Attention is true for a GATII* run (learned graph attention).
-	Attention bool `json:"attention,omitempty"`
+	// Model is the kind of the model: "gcnii", "gatii" or "graphgps" (sargo.GCNIIModel*). Rows written before it was added have only
+	// Attention, which is true for a GATII* run (learned graph attention).
+	Model     string `json:"model,omitempty"`
+	Attention bool   `json:"attention,omitempty"`
 	// Options is how the graphs of the dataset were selected and labelled (nil for a request that brought its own graphs).
 	Options *modeltrain.Options `json:"options,omitempty"`
 	// Classes are the classes of both sets, sorted; TrainCounts and ValidationCounts how many graphs of each class each set has.
@@ -98,6 +100,7 @@ func newMeta(run trainingdb.TrainingJobRun,
 	meta, _ := json.Marshal(Meta{
 		Hidden:           p.Hidden,
 		Depth:            p.Depth,
+		Model:            sargo.ModelKindOf(p.Model, p.Attention),
 		Attention:        p.Attention,
 		Options:          opts,
 		Classes:          classesOf(trainCounts, validationCounts),

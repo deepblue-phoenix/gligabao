@@ -23,7 +23,8 @@ type TrainParams struct {
 	Batch  int     `json:"batch,omitempty"`
 	Hidden int     `json:"hidden,omitempty"`
 	Depth  int     `json:"depth,omitempty"`
-	// Attention is true for the GATII* variant (learned graph attention).
+	// Model is the kind of model ("gcnii", "gatii" or "graphgps"; "" is GCNII*); Attention is the older way to ask for "gatii".
+	Model     string  `json:"model,omitempty"`
 	Attention bool    `json:"attention,omitempty"`
 	Seed      *uint64 `json:"seed,omitempty"`
 	// Task is "link" for a link-prediction training ("" is classification), with its Holdout, Encoder, ClassWeight and Init.

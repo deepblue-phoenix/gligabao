@@ -1,5 +1,5 @@
 //! End to end: a dataset of 100 labelled graphs (jsonl on disk) -> load -> train -> evaluate on held-out graphs ->
-//! save / load the weights file -> inference, for GCNII* and for GATII* (attention), then the link head on top.
+//! save / load the weights file -> inference, for GCNII*, GATII* (attention) and GraphGPS, then the link head on top.
 
 use serde_json::{json, Value};
 use sargo::gcnii::dataset::{load_dataset, Sample};
@@ -8,6 +8,7 @@ use sargo::gcnii::link::{predict, NewNode};
 use sargo::gcnii::link_train::{train_link, Encoder, LinkOptions};
 use sargo::gcnii::train::{evaluate, infer, train, TrainOptions};
 use sargo::gcnii::weights;
+use graph_core::Kind;
 use std::fs;
 
 const CLASSES: [&str; 3] = ["path", "star", "clique"];
@@ -23,8 +24,8 @@ fn doc(i: usize) -> Value {
     json!({"n": n, "edges": edges, "class": CLASSES[i % 3]})
 }
 
-fn options(attention: bool) -> TrainOptions {
-    TrainOptions { epochs: 150, lr: 0.05, batch: 8, hidden: 8, depth: 3, attention, seed: 11, grad_stats: None, grad_map: None }
+fn options(kind: Kind) -> TrainOptions {
+    TrainOptions { epochs: 150, lr: 0.05, batch: 8, hidden: 8, depth: 3, kind, seed: 11, grad_stats: None, grad_map: None }
 }
 
 fn dataset_file(name: &str) -> std::path::PathBuf {
@@ -40,16 +41,16 @@ fn split(all: Vec<Sample>) -> (Vec<Sample>, Vec<Sample>) {
     (rest.into_iter().map(|x| x.1).collect(), held.into_iter().map(|x| x.1).collect())
 }
 
-fn train_and_infer(attention: bool) {
-    let file = dataset_file(if attention { "att" } else { "plain" });
+fn train_and_infer(kind: Kind) {
+    let file = dataset_file(&format!("{kind:?}"));
     let (all, classes) = load_dataset(&file).unwrap();
     assert_eq!(all.len(), 100);
     assert_eq!(classes, vec!["clique", "path", "star"]);
     let (train_set, held) = split(all);
     assert_eq!((train_set.len(), held.len()), (80, 20));
 
-    let model = train(&train_set, &classes, &options(attention));
-    assert_eq!(model.cfg.attention, attention);
+    let model = train(&train_set, &classes, &options(kind));
+    assert_eq!(model.cfg.kind, kind);
     let (train_acc, _) = evaluate(&model, &train_set).unwrap();
     let (held_acc, held_loss) = evaluate(&model, &held).unwrap();
     assert!(train_acc > 0.95, "train accuracy {train_acc}");
@@ -59,7 +60,7 @@ fn train_and_infer(attention: bool) {
     let wfile = file.with_extension("gcnii");
     weights::save(&model, &wfile).unwrap();
     let back = weights::load(&wfile).unwrap();
-    assert_eq!(back.cfg.attention, attention);
+    assert_eq!(back.cfg.kind, kind);
     assert_eq!(back.params, model.params);
 
     // inference on fresh graphs built from JSON documents, as the HTTP endpoint gets them
@@ -78,12 +79,17 @@ fn train_and_infer(attention: bool) {
 
 #[test]
 fn gcnii_star_trains_and_infers_on_100_graphs() {
-    train_and_infer(false);
+    train_and_infer(Kind::Gcnii);
 }
 
 #[test]
 fn attention_gatii_star_trains_and_infers_on_100_graphs() {
-    train_and_infer(true);
+    train_and_infer(Kind::Gatii);
+}
+
+#[test]
+fn graphgps_trains_and_infers_on_100_graphs() {
+    train_and_infer(Kind::GraphGps);
 }
 
 #[test]
@@ -97,14 +103,14 @@ fn link_head_on_the_100_graphs_with_attention() {
         batch: 8,
         hidden: 8,
         depth: 2,
-        attention: true,
+        kind: Kind::Gatii,
         seed: 3,
         holdout: 0.3,
         encoder: Encoder::Train,
         class_weight: 1.0,
     };
     let model = train_link(&train_set, &classes, None, &opts, None).unwrap().unwrap();
-    assert!(model.link.is_some() && model.cfg.attention);
+    assert!(model.link.is_some() && model.cfg.kind == Kind::Gatii);
     let wfile = file.with_extension("link.gcnii");
     weights::save(&model, &wfile).unwrap();
     let model = weights::load(&wfile).unwrap();

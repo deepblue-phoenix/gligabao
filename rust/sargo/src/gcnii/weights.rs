@@ -11,10 +11,14 @@
 //!
 //! A GATII* model (attention) has the magic `GAT*` (`GATL` with a link head): the same layout, and its parameters include the attention vectors
 //! (`GcniiStar::params`, at the end), so the file is `depth * 2 * hidden` f32 longer than the GCNII* one.
+//!
+//! A GraphGPS model has the magic `GPS*` (`GPSL` with a link head): the same header, and its parameters (after the shared ones) are the RWSE
+//! MLP and the block of every layer (`GcniiStar::param_names`).
 
 use super::features::TypeVocab;
 use super::math::Rng;
 use super::model::{GcniiStar, ModelConfig};
+use graph_core::Kind;
 use std::fs;
 use std::path::Path;
 
@@ -27,6 +31,30 @@ pub const MAGIC_LINK: [u8; 4] = *b"GCNL";
 /// GATII* (attention) models: the same file with the attention vectors after the parameters; `GATL` also holds a link head.
 pub const MAGIC_ATT: [u8; 4] = *b"GAT*";
 pub const MAGIC_ATT_LINK: [u8; 4] = *b"GATL";
+
+/// GraphGPS models: the same header, the RWSE MLP and the blocks after the shared parameters; `GPSL` also holds a link head.
+pub const MAGIC_GPS: [u8; 4] = *b"GPS*";
+pub const MAGIC_GPS_LINK: [u8; 4] = *b"GPSL";
+
+/// The magic of a model: its kind, and whether it holds a link head.
+fn magic_of(kind: Kind, link: bool) -> [u8; 4] {
+    match (kind, link) {
+        (Kind::Gcnii, false) => MAGIC,
+        (Kind::Gcnii, true) => MAGIC_LINK,
+        (Kind::Gatii, false) => MAGIC_ATT,
+        (Kind::Gatii, true) => MAGIC_ATT_LINK,
+        (Kind::GraphGps, false) => MAGIC_GPS,
+        (Kind::GraphGps, true) => MAGIC_GPS_LINK,
+    }
+}
+
+/// The kind of a model and whether it holds a link head, from the magic; None for a magic of no model.
+fn kind_of(magic: [u8; 4]) -> Option<(Kind, bool)> {
+    [Kind::Gcnii, Kind::Gatii, Kind::GraphGps]
+        .into_iter()
+        .flat_map(|kind| [false, true].map(|link| (kind, link)))
+        .find(|&(kind, link)| magic_of(kind, link) == magic)
+}
 
 const HEADER_BYTES: usize = 20;
 
@@ -53,13 +81,7 @@ pub fn encode(m: &GcniiStar) -> Vec<u8> {
         .chain(m.link.iter())
         .flatten()
         .flat_map(|w| w.to_le_bytes());
-    let magic = match (m.cfg.attention, m.link.is_some()) {
-        (false, false) => MAGIC,
-        (false, true) => MAGIC_LINK,
-        (true, false) => MAGIC_ATT,
-        (true, true) => MAGIC_ATT_LINK,
-    };
-    magic
+    magic_of(m.cfg.kind, m.link.is_some())
         .into_iter()
         .chain(header)
         .chain(types)
@@ -81,11 +103,10 @@ pub fn load(path: &Path) -> Result<GcniiStar, String> {
 
 /// Parses the contents of a weights file; the model size and the type vocabulary come from its header.
 pub fn decode(bytes: &[u8]) -> Result<GcniiStar, String> {
-    let known = [MAGIC, MAGIC_LINK, MAGIC_ATT, MAGIC_ATT_LINK];
-    if bytes.len() < HEADER_BYTES + 4 || !known.iter().any(|m| bytes[..4] == *m) {
-        return Err("not a GCNII*/GATII* weights file (magic GCN*, GCNL, GAT* or GATL)".to_string());
-    }
-    let has_link = bytes[..4] == MAGIC_LINK || bytes[..4] == MAGIC_ATT_LINK;
+    let (kind, has_link) = match bytes.get(..4).and_then(|m| kind_of([m[0], m[1], m[2], m[3]])) {
+        Some(found) if bytes.len() >= HEADER_BYTES + 4 => found,
+        _ => return Err("not a GCNII*/GATII*/GraphGPS weights file (magic GCN*, GCNL, GAT*, GATL, GPS* or GPSL)".to_string()),
+    };
     let u32_at = |off: usize| -> Result<usize, String> {
         bytes
             .get(off..off + 4)
@@ -96,7 +117,7 @@ pub fn decode(bytes: &[u8]) -> Result<GcniiStar, String> {
         classes: u32_at(8)?,
         hidden: u32_at(12)?,
         depth: u32_at(16)?,
-        attention: bytes[..4] == MAGIC_ATT || bytes[..4] == MAGIC_ATT_LINK,
+        kind,
     };
     if cfg.classes < 1 || cfg.hidden < 1 || cfg.depth < 1 {
         return Err(format!("bad header {cfg:?}"));
@@ -151,7 +172,7 @@ pub fn decode(bytes: &[u8]) -> Result<GcniiStar, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::model::tests::setup;
+    use super::super::model::tests::{setup, setup_with};
     use super::*;
 
     #[test]
@@ -175,6 +196,22 @@ mod tests {
         assert_eq!(back.link, with.link);
         assert_eq!(back.logits(&g, &x), with.logits(&g, &x));
         assert!(decode(&bytes[..bytes.len() - 4]).is_err());
+    }
+
+    #[test]
+    fn graphgps_roundtrips_with_its_own_magic() {
+        let (m, g, x) = setup_with(Kind::GraphGps);
+        let plain = encode(&m);
+        assert_eq!(&plain[..4], b"GPS*");
+        let back = decode(&plain).unwrap();
+        assert_eq!(back.cfg, m.cfg);
+        assert_eq!(back.logits(&g, &x), m.logits(&g, &x));
+        let with = m.with_new_link_head(&mut Rng::new(5));
+        let bytes = encode(&with);
+        assert_eq!(&bytes[..4], b"GPSL");
+        let back = decode(&bytes).unwrap();
+        assert_eq!(back.cfg.kind, Kind::GraphGps);
+        assert_eq!(back.link, with.link);
     }
 
     #[test]

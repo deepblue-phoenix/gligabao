@@ -278,16 +278,18 @@ func TestBackendsOf(t *testing.T) {
 
 func ptr(v float64) *float64 { return &v }
 
-// "attention": true in the params of a job (GATII*) reaches sargo, and a job without it leaves it off.
-func TestAttentionReachesSargo(t *testing.T) {
+// The model of a job (GCNII*, GATII* or GraphGPS, by "model" or by the older "attention": true) reaches sargo, and the meta of the run has it.
+func TestModelReachesSargo(t *testing.T) {
 	graphs := `"graphs":[{"n":2,"edges":[[0,1]],"class":"a"},{"n":2,"edges":[],"class":"b"}]`
 	for _, tc := range []struct {
 		name   string
 		params string
-		want   bool
+		want   string
 	}{
-		{"plain", `{"model_type":"gcnii",` + graphs + `}`, false},
-		{"attention", `{"model_type":"gcnii","attention":true,` + graphs + `}`, true},
+		{"plain", `{"model_type":"gcnii",` + graphs + `}`, "gcnii"},
+		{"attention", `{"model_type":"gcnii","attention":true,` + graphs + `}`, "gatii"},
+		{"gatii", `{"model_type":"gcnii","model":"gatii",` + graphs + `}`, "gatii"},
+		{"graphgps", `{"model_type":"gcnii","model":"graphgps",` + graphs + `}`, "graphgps"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &fakeSargo{}
@@ -303,8 +305,8 @@ func TestAttentionReachesSargo(t *testing.T) {
 				}); err != nil {
 				t.Fatal(err)
 			}
-			if len(svc.trained) != 1 || svc.trained[0].Attention != tc.want {
-				t.Fatalf("sargo got %+v, want attention %v", svc.trained, tc.want)
+			if len(svc.trained) != 1 || svc.trained[0].ModelKind() != tc.want {
+				t.Fatalf("sargo got %+v, want model %s", svc.trained, tc.want)
 			}
 		})
 	}

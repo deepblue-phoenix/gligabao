@@ -5,6 +5,16 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.263.0] - 2026-12-05
+
+### Added
+
+- GraphGPS can be trained, and then used, like GCNII* and GATII*: sargo `POST /v1/gcnii/train` and `train-link` take `"model": "gcnii" | "gatii" | "graphgps"` (default `gcnii`), `sargo gcnii train|train-link` take `--model` (`--attention` still means `gatii`), and gligabao's training job (`model_type` `gcnii`) takes `"model"` in its params and sends it to sargo. A GraphGPS model is saved as `GPS*` (`GPSL` with a link head) in the weights file; infer, embed, link and eval read the kind from the file. The run's meta has the `model` (the `attention` field stays for older rows). Docs: `docs/graph_algo/graphgps.md`.
+
+### Changed
+
+- A `model` that is not one of the three, or `attention: true` with another model, is refused (`400` from sargo, a validation error from gligabao's client).
+
 ## [0.262.0] - 2026-12-05
 
 ### Added

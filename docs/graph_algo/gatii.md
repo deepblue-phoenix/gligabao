@@ -23,19 +23,21 @@ Cost: the attention costs about as much as the sparse product it replaces (`O(ed
 
 | Where | How |
 |---|---|
-| `sargo gcnii train DIR --save w.bin` | add `--attention` |
-| `sargo gcnii train-link DIR --save out.w` | add `--attention` (only for a new model; with `--init` the model of the file is kept) |
-| `POST /v1/gcnii/train` (sargo) | `"attention": true` in the body (a boolean, `400` otherwise) |
+| `sargo gcnii train DIR --save w.bin` | add `--model gatii` (or the older `--attention`) |
+| `sargo gcnii train-link DIR --save out.w` | add `--model gatii` (only for a new model; with `--init` the model of the file is kept) |
+| `POST /v1/gcnii/train` (sargo) | `"model": "gatii"` in the body (or the older `"attention": true`; a boolean, `400` otherwise) |
 
-`eval`, `infer`, `embed`, `link` and `eval-link` need no flag: the model is read from its weights file, which says whether it has attention. The training log shows `GATII* layers` instead of `GCNII* layers`.
+The model kinds are `gcnii` (the default), `gatii` and `graphgps` (see [graphgps.md](graphgps.md)). `attention: true` is only ever GATII*: with `model` set to another kind it is a `400`.
 
-Through gligabao: `POST /v1/gb/training/jobs` with `"model_type": "gcnii"` takes `"attention": true` in its params. It is forwarded to sargo (`go/internal/sargo/gcnii.go` `GCNIITrainRequest.Attention`, `go/internal/training/gcnii`) and kept in the run's meta (`attention`, in the `gcnii.v1` meta and in the `TrainParams` of the history). In the web UI (`gloflow_emergence`, `gf_solo_neo`, training modal) the GCNII* form has a `network` select: *GCNII\** or *GATII\**.
+`eval`, `infer`, `embed`, `link` and `eval-link` need no flag: the model is read from its weights file, which says which kind it is. The training log shows `GATII* layers` instead of `GCNII* layers`.
+
+Through gligabao: `POST /v1/gb/training/jobs` with `"model_type": "gcnii"` takes `"model": "gatii"` (or `"attention": true`) in its params. It is forwarded to sargo (`go/internal/sargo/gcnii.go` `GCNIITrainRequest.Model`, `go/internal/training/gcnii`) and kept in the run's meta (`model`, and `attention` for the rows written before), in the `gcnii.v1` meta and in the `TrainParams` of the history. In the web UI (`gloflow_emergence`, `gf_solo_neo`, training modal) the GCNII* form has a `network` select: *GCNII\** or *GATII\**.
 
 ## Weights file
 
 The file layout is the one of GCNII* (see `weights.rs`), with two differences:
 
-- the magic is `GAT*` (`GATL` when the model also has a link head) instead of `GCN*` (`GCNL`);
+- the magic is `GAT*` (`GATL` when the model also has a link head) instead of `GCN*` (`GCNL`; GraphGPS has `GPS*` / `GPSL`);
 - the parameters end with the `depth` attention vectors, so the file is `depth * 2 * hidden` f32 longer.
 
 The parameter order is: `w0, b0, W1 (layers 1..depth), W2 (layers 1..depth), wo, bo, att (layers 1..depth)`; the attention tensors are named `L01.att`, `L02.att`, ... in the gradient metrics (`--grad-stats`, `--grad-map`). `GCN*` and `GCNL` files still load unchanged and give a GCNII* model. A `GAT*` file is **not** readable by deepblue (it only knows `gcnii_star`).

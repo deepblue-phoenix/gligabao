@@ -11,6 +11,7 @@ use super::graph::Graph;
 use super::metrics::{GradMap, GradStats, ProbeStats};
 use super::math::{argmax, cross_entropy, softmax, Permute, Rng};
 use super::model::{add_grads, GcniiStar, ModelConfig};
+use graph_core::Kind;
 use serde_json::json;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
@@ -70,8 +71,8 @@ pub struct TrainOptions {
     pub batch: usize,
     pub hidden: usize,
     pub depth: usize,
-    /// GATII*: graph attention instead of the fixed propagation (`--attention`).
-    pub attention: bool,
+    /// The model: GCNII* (the default), GATII* (`--model gatii`, or `--attention`) or GraphGPS (`--model graphgps`).
+    pub kind: Kind,
     pub seed: u64,
     /// `--grad-stats K`: one `@grad` line per K steps (None = off, nothing is computed).
     pub grad_stats: Option<usize>,
@@ -224,7 +225,7 @@ pub fn train_with(
         classes: classes.len(),
         hidden: opts.hidden,
         depth: opts.depth,
-        attention: opts.attention,
+        kind: opts.kind,
     };
     let model = GcniiStar::new(cfg, vocab.clone(), &mut rng);
     println!("training on CPU (Rust): {}", model.describe());
@@ -336,6 +337,29 @@ mod tests {
     }
 
     #[test]
+    fn graphgps_model_learns_and_roundtrips_through_a_weights_file() {
+        let (data, classes) = samples();
+        let opts = TrainOptions {
+            epochs: 200,
+            lr: 0.05,
+            batch: 4,
+            hidden: 8,
+            depth: 2,
+            kind: Kind::GraphGps,
+            seed: 7,
+            grad_stats: None,
+            grad_map: None,
+        };
+        let model = train(&data, &classes, &opts);
+        assert_eq!(model.cfg.kind, Kind::GraphGps);
+        let (acc, _) = evaluate(&model, &data).unwrap();
+        assert!(acc > 0.9, "accuracy {acc}");
+        let back = super::super::weights::decode(&super::super::weights::encode(&model)).unwrap();
+        assert_eq!(back.cfg.kind, Kind::GraphGps);
+        assert_eq!(back.params, model.params);
+    }
+
+    #[test]
     fn attention_model_learns_and_roundtrips_through_a_weights_file() {
         let (data, classes) = samples();
         let opts = TrainOptions {
@@ -344,17 +368,17 @@ mod tests {
             batch: 4,
             hidden: 8,
             depth: 3,
-            attention: true,
+            kind: Kind::Gatii,
             seed: 7,
             grad_stats: None,
             grad_map: None,
         };
         let model = train(&data, &classes, &opts);
-        assert!(model.cfg.attention);
+        assert_eq!(model.cfg.kind, Kind::Gatii);
         let (acc, _) = evaluate(&model, &data).unwrap();
         assert!(acc > 0.9, "accuracy {acc}");
         let back = super::super::weights::decode(&super::super::weights::encode(&model)).unwrap();
-        assert!(back.cfg.attention);
+        assert_eq!(back.cfg.kind, Kind::Gatii);
         assert_eq!(back.params, model.params);
     }
 
@@ -367,7 +391,7 @@ mod tests {
             batch: 4,
             hidden: 8,
             depth: 3,
-            attention: false,
+            kind: Kind::Gcnii,
             seed: 7,
             grad_stats: Some(2),
             grad_map: Some(3),

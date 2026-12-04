@@ -182,6 +182,42 @@ func TestGCNIITrainValidation(t *testing.T) {
 	}
 }
 
+func TestGCNIIModelKinds(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		model     string
+		attention bool
+		want      string // "" = refused
+	}{
+		{"default", "", false, GCNIIModelGCNII},
+		{"gcnii", GCNIIModelGCNII, false, GCNIIModelGCNII},
+		{"gatii", GCNIIModelGATII, false, GCNIIModelGATII},
+		{"graphgps", GCNIIModelGraphGPS, false, GCNIIModelGraphGPS},
+		{"attention alone is gatii", "", true, GCNIIModelGATII},
+		{"attention with gatii", GCNIIModelGATII, true, GCNIIModelGATII},
+		{"attention with graphgps", GCNIIModelGraphGPS, true, ""},
+		{"unknown name", "transformer", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := trainRequest()
+			req.Model, req.Attention = tc.model, tc.attention
+			err := req.Validate()
+			if tc.want == "" {
+				if !errors.Is(err, ErrInvalidGCNII) {
+					t.Fatalf("want refused, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := req.ModelKind(); got != tc.want {
+				t.Fatalf("ModelKind() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGCNIICancel(t *testing.T) {
 	var path string
 	var body map[string]any

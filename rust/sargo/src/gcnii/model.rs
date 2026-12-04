@@ -13,8 +13,11 @@
 //! Layout: [features][nodes], row-major. The model is immutable: `example_grads` returns the gradients of one
 //! example and `sgd_step` returns the updated model (see `train.rs`).
 //!
-//! GATII* (`cfg.attention`): P̃ is replaced by attention weights, A_l = (1-α) Att_l(H_{l-1}) H_{l-1} (`graph-core/src/gatii/attention.rs`, one head, its
+//! GATII* (`Kind::Gatii`): P̃ is replaced by attention weights, A_l = (1-α) Att_l(H_{l-1}) H_{l-1} (`graph-core/src/gatii/attention.rs`, one head, its
 //! vector a_l = [a_src, a_dst] is a parameter of layer l). Everything else is the same.
+//!
+//! GraphGPS (`Kind::GraphGps`): an RWSE input, and every layer is a GCNII* step plus a global self-attention branch, a LayerNorm and an FFN
+//! (`graph-core/src/graphgps`). Its tensors come after the shared ones (see `extra_names`).
 //!
 //! The maths (forward, backward) is the `graph-core` crate, which runs on buffers it is given; this file is the `Vec` side of it: it makes
 //! the buffers (the work buffer, the flat parameters, the CSR of the graph), calls the core, and gives back `Vec`s.
@@ -25,7 +28,7 @@
 use super::features::TypeVocab;
 use super::graph::Graph;
 use super::math::Rng;
-use graph_core::{workspace_len, Dims, Gradients, Input, LinkGradients, LinkTask, Workspace};
+use graph_core::{workspace_len, Dims, Gradients, Input, Kind, LinkGradients, LinkTask, Workspace};
 
 pub use graph_core::link::LINK_INIT_SCALE;
 pub use graph_core::{ALPHA, LAMBDA};
@@ -42,8 +45,39 @@ pub struct ModelConfig {
     pub hidden: usize,
     /// Number of graph layers (message passing steps).
     pub depth: usize,
-    /// GATII*: learned graph attention (`graph-core/src/gatii/attention.rs`) instead of the fixed P̃ in every layer.
-    pub attention: bool,
+    /// Which model: GCNII* (the default), GATII* (learned graph attention, `graph-core/src/gatii/attention.rs`) or GraphGPS.
+    pub kind: Kind,
+}
+
+/// The name of a model kind, as the requests and the command line say it (`gcnii`, `gatii`, `graphgps`).
+pub fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Gcnii => "gcnii",
+        Kind::Gatii => "gatii",
+        Kind::GraphGps => "graphgps",
+    }
+}
+
+/// The model kind of a name (`gcnii`, `gatii`, `graphgps`), or an error that lists them.
+pub fn kind_named(name: &str) -> Result<Kind, String> {
+    match name {
+        "gcnii" => Ok(Kind::Gcnii),
+        "gatii" => Ok(Kind::Gatii),
+        "graphgps" => Ok(Kind::GraphGps),
+        other => Err(format!("unknown model {other:?} (gcnii, gatii or graphgps)")),
+    }
+}
+
+/// The model kind a request asks for: `model` (a name, optional) and `attention` (the older flag, true for GATII*). Without either, GCNII*.
+/// `attention` is only true for GATII*, so it cannot contradict another model.
+pub fn kind_of_request(model: Option<&str>, attention: bool) -> Result<Kind, String> {
+    match (model.map(kind_named).transpose()?, attention) {
+        (None, false) => Ok(Kind::Gcnii),
+        (None, true) => Ok(Kind::Gatii),
+        (Some(kind), false) => Ok(kind),
+        (Some(Kind::Gatii), true) => Ok(Kind::Gatii),
+        (Some(kind), true) => Err(format!("attention is true only for the model gatii, not {}", kind_name(kind))),
+    }
 }
 
 /// What the forward pass keeps for the backward pass: the work buffer of the core, and the results copied out of it.
@@ -172,7 +206,7 @@ impl GcniiStar {
             .into_iter()
             .chain(layers)
             .chain(["out.Wo".to_string(), "out.bo".to_string()])
-            .chain((1..=if self.cfg.attention { depth } else { 0 }).map(|l| format!("L{l:02}.att")))
+            .chain(self.extra_names())
             .collect()
     }
 
@@ -182,14 +216,44 @@ impl GcniiStar {
             classes,
             hidden,
             depth,
-            attention,
+            ..
         } = self.cfg;
         [(hidden, self.in_features()), (hidden, 1)]
             .into_iter()
             .chain((0..2 * depth).map(|_| (hidden, hidden)))
             .chain([(classes, hidden), (classes, 1)])
-            .chain((0..if attention { depth } else { 0 }).map(|_| (2 * hidden, 1)))
+            .chain(self.extra_shapes())
             .collect()
+    }
+
+    /// Names of the tensors after `bo` that only one model has, same order as `params` (none for GCNII*).
+    fn extra_names(&self) -> Vec<String> {
+        let depth = self.cfg.depth;
+        match self.cfg.kind {
+            Kind::Gcnii => Vec::new(),
+            Kind::Gatii => (1..=depth).map(|l| format!("L{l:02}.att")).collect(),
+            Kind::GraphGps => ["gps.rwse.W1", "gps.rwse.b1", "gps.rwse.W2", "gps.rwse.b2"]
+                .into_iter()
+                .map(String::from)
+                .chain((1..=depth).flat_map(|l| {
+                    ["Wq", "Wk", "Wv", "Wp", "gamma", "beta", "Wa", "ba", "Wb", "bb"].map(|t| format!("L{l:02}.{t}"))
+                }))
+                .collect(),
+        }
+    }
+
+    /// Shapes of the tensors after `bo`, same order as `extra_names`.
+    fn extra_shapes(&self) -> Vec<(usize, usize)> {
+        let (h, depth) = (self.cfg.hidden, self.cfg.depth);
+        let f = graph_core::graphgps::ffn(h);
+        match self.cfg.kind {
+            Kind::Gcnii => Vec::new(),
+            Kind::Gatii => (0..depth).map(|_| (2 * h, 1)).collect(),
+            Kind::GraphGps => [(h, graph_core::graphgps::K), (h, 1), (h, h), (h, 1)]
+                .into_iter()
+                .chain((0..depth).flat_map(|_| [(h, h), (h, h), (h, h), (h, h), (h, 1), (h, 1), (f, h), (f, 1), (h, f), (h, 1)]))
+                .collect(),
+        }
     }
 
     /// Names of the probes of `ExampleGrads::probes`: `in.dH0` and `Lxx.dH0`.
@@ -204,7 +268,11 @@ impl GcniiStar {
         format!(
             "{} {} layers (untied weights), hidden {}, alpha {ALPHA}, lambda {LAMBDA}",
             self.cfg.depth,
-            if self.cfg.attention { "GATII*" } else { "GCNII*" },
+            match self.cfg.kind {
+                Kind::Gcnii => "GCNII*",
+                Kind::Gatii => "GATII*",
+                Kind::GraphGps => "GraphGPS",
+            },
             self.cfg.hidden
         )
     }
@@ -215,7 +283,7 @@ impl GcniiStar {
             hidden: self.cfg.hidden,
             depth: self.cfg.depth,
             classes: self.cfg.classes,
-            kind: if self.cfg.attention { graph_core::Kind::Gatii } else { graph_core::Kind::Gcnii },
+            kind: self.cfg.kind,
         }
     }
 
@@ -376,15 +444,15 @@ pub mod tests {
     use super::*;
 
     pub fn setup() -> (GcniiStar, Graph, Vec<f32>) {
-        setup_with(false)
+        setup_with(Kind::Gcnii)
     }
 
-    pub fn setup_with(attention: bool) -> (GcniiStar, Graph, Vec<f32>) {
+    pub fn setup_with(kind: Kind) -> (GcniiStar, Graph, Vec<f32>) {
         let cfg = ModelConfig {
             classes: 3,
             hidden: 5,
             depth: 3,
-            attention,
+            kind,
         };
         let vocab = TypeVocab::new(vec!["a".into(), "b".into()]);
         let m = GcniiStar::new(cfg, vocab, &mut Rng::new(3));
@@ -407,7 +475,7 @@ pub mod tests {
 
     #[test]
     fn attention_gradients_match_finite_differences() {
-        let (mut m, g, x) = setup_with(true);
+        let (mut m, g, x) = setup_with(Kind::Gatii);
         assert_eq!(m.params.len(), 2 + 2 * m.cfg.depth + 2 + m.cfg.depth);
         assert_eq!(m.param_names().len(), m.params.len());
         // a larger attention vector, so the attention is far from uniform and its gradient matters
@@ -415,6 +483,14 @@ pub mod tests {
         m.params[first..].iter_mut().flatten().enumerate().for_each(|(i, v)| *v = ((i % 7) as f32 - 3.0) * 0.4);
         check_gradients(&m, &g, &x);
         assert!(m.forward(&g, &x).pooled.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn graphgps_gradients_match_finite_differences() {
+        let (m, g, x) = setup_with(Kind::GraphGps);
+        assert_eq!(m.param_names().len(), m.params.len());
+        assert_eq!(m.params.len(), 2 + 2 * m.cfg.depth + 2 + 4 + 10 * m.cfg.depth);
+        check_gradients(&m, &g, &x);
     }
 
     fn check_gradients(m: &GcniiStar, g: &Graph, x: &[f32]) {

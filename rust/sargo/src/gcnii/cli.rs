@@ -1,15 +1,18 @@
 //! The `sargo gcnii ...` command line (called from `main.rs` when the first argument is `gcnii`):
 //!
 //!   sargo gcnii train DIR --save FILE [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N]
-//!                     [--hidden N=16] [--depth N=16] [--attention] [--num-classes N]
+//!                     [--hidden N=16] [--depth N=16] [--model gcnii|gatii|graphgps] [--num-classes N]
 //!   sargo gcnii eval  DIR --load FILE
 //!   sargo gcnii infer GRAPH.json|- --load FILE [--classes a,b,c]
 //!   sargo gcnii embed DIR|GRAPH.json|- --load FILE --out FILE [--normalize]
 //!   sargo gcnii link  GRAPH.json|- --load FILE [--type T] [--name N] [--neighbors 0,3] [--top-k K]
 //!
 //!   sargo gcnii train-link DIR --save FILE [--init FILE] [--encoder frozen|train] [--class-weight X=0] [--holdout X=0.2]
-//!                          [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16] [--attention]
+//!                          [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16] [--model M]
 //!   sargo gcnii eval-link DIR --load FILE [--nodes N=5] [--reveal X=0.5] [--seed N]
+//!
+//! `--model` picks the model of a new one: `gcnii` (the default), `gatii` (learned graph attention, the same as `--attention`) or `graphgps`
+//! (RWSE + a GCNII* layer and a global self-attention per layer, `graph-core/src/graphgps`). The weights file tells the model to the other commands.
 //!
 //! `train-link` trains the link-prediction head (`link_train.rs`), next to the classification training: from a model trained with `train`
 //! (`--init`, the encoder is then `frozen` by default and the model keeps classifying as before) or from scratch (`--encoder train`, with
@@ -35,19 +38,20 @@ use super::graph::Graph;
 use super::link::{predict, Method, NewNode};
 use super::link_eval::{compare, EvalOptions};
 use super::link_train::{train_link, Encoder, LinkOptions};
-use super::model::{DEFAULT_DEPTH, DEFAULT_HIDDEN};
+use super::model::{kind_of_request, DEFAULT_DEPTH, DEFAULT_HIDDEN};
 use super::train::{evaluate, infer, train, TrainOptions};
 use super::weights;
+use graph_core::Kind;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "usage: sargo gcnii train DIR --save FILE [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16] [--attention] [--num-classes N]
+pub const USAGE: &str = "usage: sargo gcnii train DIR --save FILE [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16] [--model gcnii|gatii|graphgps] [--num-classes N]
        sargo gcnii eval DIR --load FILE
        sargo gcnii infer GRAPH.json|- --load FILE [--classes a,b,c]
        sargo gcnii embed DIR|GRAPH.json|- --load FILE --out FILE [--normalize]
        sargo gcnii link GRAPH.json|- --load FILE [--type T] [--name N] [--neighbors 0,3] [--top-k K] [--method cosine|head]
-       sargo gcnii train-link DIR --save FILE [--init FILE] [--encoder frozen|train] [--class-weight X=0] [--holdout X=0.2] [--epochs N] [--lr X] [--batch N] [--seed N] [--hidden N] [--depth N] [--attention]
+       sargo gcnii train-link DIR --save FILE [--init FILE] [--encoder frozen|train] [--class-weight X=0] [--holdout X=0.2] [--epochs N] [--lr X] [--batch N] [--seed N] [--hidden N] [--depth N] [--model M]
        sargo gcnii eval-link DIR --load FILE [--nodes N=5] [--reveal X=0.5] [--seed N]
        (train also: [--grad-stats K] [--grad-map K] [--export-embeddings FILE] [--normalize])";
 
@@ -100,6 +104,11 @@ fn flag_opt(flags: &HashMap<String, String>, key: &str) -> Result<Option<usize>,
 }
 
 /// `--normalize` and `--attention` are switches without a value.
+/// The model kind of the flags: `--model` (a name) and `--attention` (the older flag for GATII*).
+fn flag_kind(flags: &HashMap<String, String>) -> Result<Kind, String> {
+    kind_of_request(flags.get("model").map(String::as_str), flag_switch(flags, "attention"))
+}
+
 fn flag_switch(flags: &HashMap<String, String>, key: &str) -> bool {
     flags.get(key).is_some_and(|v| v != "false" && v != "0")
 }
@@ -139,7 +148,7 @@ fn cmd_train(dir: &str, save: &Path, flags: &HashMap<String, String>) -> Result<
         batch: flag_num::<usize>(flags, "batch", 4)?.max(1),
         hidden: flag_num(flags, "hidden", DEFAULT_HIDDEN)?,
         depth: flag_num(flags, "depth", DEFAULT_DEPTH)?,
-        attention: flag_switch(flags, "attention"),
+        kind: flag_kind(flags)?,
         seed,
         grad_stats: flag_opt(flags, "grad-stats")?,
         grad_map: flag_opt(flags, "grad-map")?,
@@ -266,7 +275,7 @@ fn cmd_train_link(dir: &str, save: &Path, flags: &HashMap<String, String>) -> Re
         batch: flag_num::<usize>(flags, "batch", 4)?.max(1),
         hidden: flag_num(flags, "hidden", DEFAULT_HIDDEN)?,
         depth: flag_num(flags, "depth", DEFAULT_DEPTH)?,
-        attention: flag_switch(flags, "attention"),
+        kind: flag_kind(flags)?,
         seed: flag_num(flags, "seed", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1))?,
         holdout: flag_num(flags, "holdout", 0.2)?,
         encoder,

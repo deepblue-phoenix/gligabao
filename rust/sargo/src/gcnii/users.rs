@@ -15,9 +15,10 @@
 use super::dataset::samples_from_split;
 use super::link_eval::{compare, EvalOptions};
 use super::link_train::{train_link, Encoder, LinkOptions};
-use super::model::{GcniiStar, DEFAULT_DEPTH, DEFAULT_HIDDEN};
+use super::model::{kind_of_request, GcniiStar, DEFAULT_DEPTH, DEFAULT_HIDDEN};
 use super::train::{evaluate, train_with, TrainControl, TrainOptions};
 use super::weights;
+use graph_core::Kind;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
@@ -77,7 +78,8 @@ fn dir_name(user_id: &str) -> String {
     user_id.bytes().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Training options of a request body: every key is optional (`epochs`, `lr`, `batch`, `hidden`, `depth`, `attention`, `seed`).
+/// Training options of a request body: every key is optional (`model`, `attention`, `epochs`, `lr`, `batch`, `hidden`, `depth`, `seed`).
+/// `model` is `gcnii` (the default), `gatii` or `graphgps`; `attention: true` is the older way to ask for `gatii`.
 pub fn options_from_value(doc: &Value) -> Result<TrainOptions, UserError> {
     let num = |key: &str| -> Result<Option<&Value>, UserError> { Ok(doc.get(key).filter(|v| !v.is_null())) };
     let uint = |key: &str, default: u64, min: u64| -> Result<u64, UserError> {
@@ -98,14 +100,24 @@ pub fn options_from_value(doc: &Value) -> Result<TrainOptions, UserError> {
         batch: uint("batch", 4, 1)? as usize,
         hidden: uint("hidden", DEFAULT_HIDDEN as u64, 1)? as usize,
         depth: uint("depth", DEFAULT_DEPTH as u64, 1)? as usize,
-        attention: match doc.get("attention").filter(|v| !v.is_null()) {
-            None => false,
-            Some(v) => v.as_bool().ok_or((400, "attention must be true or false".to_string()))?,
-        },
+        kind: model_kind(doc)?,
         seed: uint("seed", now_unix(), 0)?,
         grad_stats: None,
         grad_map: None,
     })
+}
+
+/// The model kind of a request body (see `options_from_value`).
+fn model_kind(doc: &Value) -> Result<Kind, UserError> {
+    let model = match doc.get("model").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => Some(v.as_str().ok_or((400, "model must be gcnii, gatii or graphgps".to_string()))?),
+    };
+    let attention = match doc.get("attention").filter(|v| !v.is_null()) {
+        None => false,
+        Some(v) => v.as_bool().ok_or((400, "attention must be true or false".to_string()))?,
+    };
+    kind_of_request(model, attention).map_err(|err| (400, err))
 }
 
 /// The outcome of a training: the model and the numbers the job reports (accuracy and loss on the training graphs and, if there were validation
@@ -210,7 +222,7 @@ pub fn link_options_from_value(doc: &Value) -> Result<(LinkOptions, bool), UserE
             batch: base.batch,
             hidden: base.hidden,
             depth: base.depth,
-            attention: base.attention,
+            kind: base.kind,
             seed: base.seed,
             holdout: holdout as f32,
             encoder,
@@ -579,5 +591,21 @@ mod tests {
         assert_eq!(models.start("u", &[json!({"n": 1, "edges": []})], &[], opts()).unwrap_err().0, 400);
         assert!(options_from_value(&json!({"epochs": 0})).is_err());
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_model_is_chosen_by_name_or_by_attention() {
+        let kind = |body: Value| options_from_value(&body).map(|o| o.kind).map_err(|e| e.0);
+        assert_eq!(kind(json!({})), Ok(Kind::Gcnii));
+        assert_eq!(kind(json!({"model": "gcnii"})), Ok(Kind::Gcnii));
+        assert_eq!(kind(json!({"model": "gatii"})), Ok(Kind::Gatii));
+        assert_eq!(kind(json!({"model": "graphgps"})), Ok(Kind::GraphGps));
+        assert_eq!(kind(json!({"attention": true})), Ok(Kind::Gatii));
+        assert_eq!(kind(json!({"model": "gatii", "attention": true})), Ok(Kind::Gatii));
+        assert_eq!(kind(json!({"model": "graphgps", "attention": false})), Ok(Kind::GraphGps));
+        assert!(kind(json!({"model": "graphgps", "attention": true})).is_err());
+        assert!(kind(json!({"model": "transformer"})).is_err());
+        assert!(kind(json!({"model": 3})).is_err());
+        assert!(kind(json!({"attention": "yes"})).is_err());
     }
 }

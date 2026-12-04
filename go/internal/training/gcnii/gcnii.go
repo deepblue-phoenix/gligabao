@@ -71,8 +71,10 @@ type Params struct {
 	Batch              int      `json:"batch"`
 	Hidden             int      `json:"hidden"`
 	Depth              int      `json:"depth"`
-	Attention          bool     `json:"attention"`
-	Seed               *uint64  `json:"seed"`
+	// Model is "gcnii" (the default), "gatii" or "graphgps" (sargo.GCNIIModel*); Attention is the older way to ask for "gatii".
+	Model     string  `json:"model"`
+	Attention bool    `json:"attention"`
+	Seed      *uint64 `json:"seed"`
 	// Task is "classify" (the default) or "link"; Holdout, Encoder, ClassWeight and Init are those of sargo.GCNIITrainRequest (link only).
 	Task        string  `json:"task"`
 	Holdout     float64 `json:"holdout"`
@@ -239,6 +241,7 @@ func (b *Backend) build(ctx context.Context,
 		Hidden: p.Hidden,
 		Depth:  p.Depth,
 
+		Model:     p.Model,
 		Attention: p.Attention,
 		Seed:      p.Seed,
 
@@ -256,6 +259,7 @@ func (b *Backend) build(ctx context.Context,
 		Hidden: p.Hidden,
 		Depth:  p.Depth,
 
+		Model:     p.Model,
 		Attention: p.Attention,
 		Seed:      p.Seed,
 
