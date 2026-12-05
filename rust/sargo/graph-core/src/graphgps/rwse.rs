@@ -12,6 +12,13 @@ use crate::common::graph::Graph;
 
 /// The standardized RWSE of `g` into `z` ([K][n]). `rows`: `2 * n` floats of scratch.
 pub fn compute(g: &Graph, z: &mut [f32], rows: &mut [f32]) {
+    returns(g, z, rows);
+    standardize(z, g.n);
+}
+
+/// The raw return probabilities `(P^k)_ii` of `g` into `z` ([K][n], row `k` is step `k + 1`), before the standardization.
+/// `rows`: `2 * n` floats of scratch.
+pub fn returns(g: &Graph, z: &mut [f32], rows: &mut [f32]) {
     let n = g.n;
     let (u, next) = rows.split_at_mut(n);
     let next = &mut next[..n];
@@ -29,6 +36,10 @@ pub fn compute(g: &Graph, z: &mut [f32], rows: &mut [f32]) {
             z[k * n + i] = u[i];
         }
     }
+}
+
+/// Standardizes every row of `z` ([K][n]) over the nodes: zero mean, unit variance.
+pub fn standardize(z: &mut [f32], n: usize) {
     for k in 0..K {
         let row = &mut z[k * n..(k + 1) * n];
         let mean = row.iter().sum::<f32>() / n as f32;

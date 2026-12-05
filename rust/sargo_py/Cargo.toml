@@ -17,3 +17,5 @@ sargo = { path = "../sargo", default-features = false }
 # abi3-py39: one wheel per OS/architecture for every Python >= 3.9.
 pyo3 = { version = "0.23", features = ["extension-module", "abi3-py39"] }
 numpy = "0.23"
+# The RWSE of GraphGPS (graph-core/src/graphgps/rwse.rs), for `random_walk`.
+graph-core = { path = "../sargo/graph-core" }

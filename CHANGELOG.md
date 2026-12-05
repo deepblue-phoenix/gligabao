@@ -5,6 +5,16 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.266.0] - 2026-12-06
+
+### Added
+
+- `gligabao_sargo.random_walk(graph)`: for debugging, returns the random walk encoding (RWSE) GraphGPS computes, with the matrices it comes from: the adjacency `A`, the transition matrix `P = D^-1 A`, the return probabilities `(P^k)_ii` for k = 1..16 and the standardized RWSE the model's MLP receives (float32 numpy arrays).
+
+### Changed
+
+- `graph-core` `graphgps::rwse` splits `compute` into `returns` (the raw return probabilities) and `standardize`; the result of `compute` is the same.
+
 ## [0.265.0] - 2026-12-06
 
 ### Added

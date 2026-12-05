@@ -8,6 +8,7 @@
 //!   graph.rs     `Graph`, `NewNode`
 //!   results.rs   the result objects (`Inference`, `LinkPrediction`, `LinkEval`, `Job`, `TrainStatus`)
 //!   features.rs  `node_features`: the type vocabulary and the initial matrix X, for debugging
+//!   rwse.rs      `random_walk`: the adjacency, the transition matrix and the RWSE of GraphGPS, for debugging
 //!   engine.rs    `Sargo`: the models of a config / a models directory, and every operation on them
 //!
 //! The GIL is released while a model runs, so other Python threads go on.
@@ -17,6 +18,7 @@ mod engine;
 mod features;
 mod graph;
 mod results;
+mod rwse;
 
 use pyo3::prelude::*;
 
@@ -34,6 +36,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<engine::Sargo>()?;
     m.add_class::<features::NodeFeatures>()?;
     m.add_function(wrap_pyfunction!(features::node_features, m)?)?;
+    m.add_class::<rwse::RandomWalk>()?;
+    m.add_function(wrap_pyfunction!(rwse::random_walk, m)?)?;
     m.add("MODELS", vec!["gcnii", "gatii", "graphgps"])?;
     Ok(())
 }

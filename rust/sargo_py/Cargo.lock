@@ -292,6 +292,7 @@ dependencies = [
 name = "sargo_py"
 version = "0.1.0"
 dependencies = [
+ "graph-core",
  "numpy",
  "pyo3",
  "sargo",
