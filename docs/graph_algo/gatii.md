@@ -1,6 +1,6 @@
 # GATII*: GCNII* with graph attention
 
-GATII* is the attention variant of [GCNII*](gcnii.md), trained and run on the CPU by [sargo](../../rust/sargo/README.md). It is the same model, with one change: the fixed propagation matrix P̃ of every layer is replaced by **learned attention weights** (one GAT head per layer, Veličković et al., ICLR 2018). The code is in `rust/sargo/src/gcnii/` (`rust/sargo/gcnii-core/src/gatii/attention.rs`, see [gcnii-core.md](gcnii-core.md), is new, `model.rs`, `weights.rs`, `train.rs`, `link_train.rs`, `cli.rs`, `users.rs` were extended).
+GATII* is the attention variant of [GCNII*](gcnii.md), trained and run on the CPU by [sargo](../../rust/sargo/README.md). It is the same model, with one change: the fixed propagation matrix P̃ of every layer is replaced by **learned attention weights** (one GAT head per layer, Veličković et al., ICLR 2018). The code is in `rust/sargo/src/gcnii/` (`rust/sargo/graph-core/src/gatii/attention.rs`, see [gcnii-core.md](gcnii-core.md), `model.rs`, `weights.rs`, `train.rs`, `link_train.rs`, `cli.rs`, `users.rs` were extended).
 
 ## What changes
 

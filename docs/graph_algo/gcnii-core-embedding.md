@@ -1,6 +1,6 @@
-# Embedding gcnii-core: a guide
+# Embedding graph-core: a guide
 
-For whoever puts [gcnii-core](gcnii-core.md) into a program of their own: firmware, a kernel, a game, a service that must not allocate, or a C program. [gcnii-core.md](gcnii-core.md) is the reference (files, API, memory sizes); this page is about *how to embed it*, which constraints it has and **why they are there on purpose**. The first embedder is [sargo](../../rust/sargo/README.md) (the server in the gligabao binary); its way of using the crate is the worked example of a hosted embedder, below.
+For whoever puts [graph-core](gcnii-core.md) into a program of their own: firmware, a kernel, a game, a service that must not allocate, or a C program. [gcnii-core.md](gcnii-core.md) is the reference (files, API, memory sizes); this page is about *how to embed it*, which constraints it has and **why they are there on purpose**. The first embedder is [sargo](../../rust/sargo/README.md) (the server in the gligabao binary); its way of using the crate is the worked example of a hosted embedder, below.
 
 ## The contract in one paragraph
 
@@ -35,10 +35,10 @@ The entry points check lengths. They do **not** check what a CSR can still get w
 
 ## Embedding step by step
 
-1. **Get the weights.** Train with sargo (`sargo gcnii train`, or through gligabao); the file has the model size in its header. Its layout (little-endian): the magic (`GCN*`, `GCNL`, `GAT*`, `GATL`, `GPS*`, `GPSL`: GCNII*, GATII* or GraphGPS, without or with a link head), then four `u32` (`in_features`, `classes`, `hidden`, `depth`), then the node type vocabulary (a `u32` count and, for each type, a `u32` length and its UTF-8 bytes), then the parameters as `f32`, in the flat order of `Dims` (`params_len` of them), then, for `GCNL` and `GATL`, `hidden + 1` floats of the link head. At build time, a tool (or a few lines of the embedder) turns this into a `static` array of parameters and a table of the type names. Note that the parameters start after the vocabulary, so they are usually not 4-byte aligned in the file: copy them to an aligned array, or read them with `f32::from_le_bytes`.
-2. **Make `Dims`** from the header: `in_features`, `hidden`, `depth`, `classes`, and `attention` (true for `GAT*` and `GATL`).
+1. **Get the weights.** Train with sargo (`sargo gcnii train`, or through gligabao); the file has the model size in its header. Its layout (little-endian): the magic (`GCN*`, `GCNL`, `GAT*`, `GATL`, `GPS*`, `GPSL`: GCNII*, GATII* or GraphGPS, without or with a link head), then four `u32` (`in_features`, `classes`, `hidden`, `depth`), then the node type vocabulary (a `u32` count and, for each type, a `u32` length and its UTF-8 bytes), then the parameters as `f32`, in the flat order of `Dims` (`params_len` of them), then, for `GCNL`, `GATL` and `GPSL`, `hidden + 1` floats of the link head. At build time, a tool (or a few lines of the embedder) turns this into a `static` array of parameters and a table of the type names. Note that the parameters start after the vocabulary, so they are usually not 4-byte aligned in the file: copy them to an aligned array, or read them with `f32::from_le_bytes`.
+2. **Pick the model and make `Dims`.** The magic says which model: `GCN*` / `GCNL` is `graph_core::gcnii`, `GAT*` / `GATL` is `graph_core::gatii`, `GPS*` / `GPSL` is `graph_core::graphgps`. Use that module's `Dims`, `workspace_len`, `Workspace` (from C, its `gcnii_*`, `gatii_*` or `graphgps_*` functions; the `Dims` struct is the same four `size_t`: `in_features`, `hidden`, `depth`, `classes`) with the header's four numbers. There is no run-time switch in the crate: an embedder that needs only one model links only that module.
 3. **Size the memory.** `workspace_len(&dims, n_max, nnz_max, false)` for the biggest graph you will see (`nnz` = twice the edges plus the nodes). Put that many `f32` in a `static` or on the stack.
-4. **Per graph: build the CSR**, call `normalize`, then `Graph::new`. A version with no allocation, for edges that are unique, without self edges (tested in `rust/sargo/gcnii-core/tests/csr_from_edges.rs`):
+4. **Per graph: build the CSR**, call `normalize`, then `Graph::new`. A version with no allocation, for edges that are unique, without self edges (tested in `rust/sargo/graph-core/tests/csr_from_edges.rs`):
 
 ```rust
 // row_ptr: n + 1, col and val: 2 * edges.len() + n
@@ -65,13 +65,13 @@ fn csr(n: usize, edges: &[(u32, u32)], row_ptr: &mut [u32], col: &mut [u32], val
         put(a as usize, b);
         put(b as usize, a);
     }
-    gcnii_core::normalize(row_ptr, col, val);
+    graph_core::common::graph::normalize(row_ptr, col, val);
 }
 ```
 
 5. **Build X** with `initial_matrix(&degree, &type_idx, types, &mut x)`. `degree[i]` is `row_ptr[i + 1] - row_ptr[i] - 1`. The type index is the position of the node's type in the table of step 1, or `types` for a type that is not in it (the model has a row for "unknown type"). The table must be the one of the file: another order gives wrong features without any error.
 6. **Run**: `Workspace::new(dims, n, nnz, false, &mut buf)?`, `ws.forward(Input { params: &params, graph: g, x: &x })?`, then `ws.logits()`, `ws.pooled()` (the graph embedding) or `ws.last_h()` (the node embeddings). `argmax` of the logits is the class.
-7. **From C**, the same through `gcnii_workspace_len` and `gcnii_forward` (see [gcnii-core.md](gcnii-core.md)); the CSR and X are built by the C code.
+7. **From C**, the same through `gcnii_workspace_len` and `gcnii_forward` (or the `gatii_*` / `graphgps_*` ones) (see [gcnii-core.md](gcnii-core.md)); the CSR and X are built by the C code.
 8. **Link a panic handler.** On a bare-metal target, a `no_std` binary must define one (`#[panic_handler]`), and a program that links the crate as a static library must too.
 
 To **train** on the device (rare: it needs the training workspace, `(3 * depth + 6) * hidden * n` floats, and the loop around it): `init_params`, then for each example `example_grads` into a gradient array, add the gradients of a batch, `sgd_step`. The shuffling and batching are yours.
@@ -104,11 +104,11 @@ Because the buffers are the caller's, the same crate runs with a `Vec` here and 
 
 ## Checklist
 
-- [ ] `Dims` taken from the weights header (and `attention` from its magic).
+- [ ] The model module and `Dims` taken from the weights header (the module from its magic).
 - [ ] Parameters aligned, in the order of the file, `params_len` of them.
 - [ ] Work buffer at least `workspace_len(.., training)` for the biggest graph, 4-byte aligned.
 - [ ] CSR with self loops, unique columns, symmetric; `normalize` called; `Graph::new` checked.
 - [ ] The table of type names is the one of the file; `degree` has no self loop.
 - [ ] A new `Workspace` for every graph size.
 - [ ] A `#[panic_handler]` (bare metal); `memcpy` and `memset` available.
-- [ ] Built for the target (`cargo build -p gcnii-core --release --target ...`), and tried on the real thing: speed and code size on a device are not measured by the project.
+- [ ] Built for the target (`cargo build -p graph-core --release --target ...`), and tried on the real thing: speed and code size on a device are not measured by the project.
