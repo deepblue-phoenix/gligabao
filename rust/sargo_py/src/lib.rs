@@ -7,12 +7,14 @@
 //!   convert.rs   Python values -> Rust (integer arrays, strings), Rust errors -> the exceptions of `gligabao_sargo.errors`
 //!   graph.rs     `Graph`, `NewNode`
 //!   results.rs   the result objects (`Inference`, `LinkPrediction`, `LinkEval`, `Job`, `TrainStatus`)
+//!   features.rs  `node_features`: the type vocabulary and the initial matrix X, for debugging
 //!   engine.rs    `Sargo`: the models of a config / a models directory, and every operation on them
 //!
 //! The GIL is released while a model runs, so other Python threads go on.
 
 mod convert;
 mod engine;
+mod features;
 mod graph;
 mod results;
 
@@ -30,6 +32,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<results::Job>()?;
     m.add_class::<results::TrainStatus>()?;
     m.add_class::<engine::Sargo>()?;
+    m.add_class::<features::NodeFeatures>()?;
+    m.add_function(wrap_pyfunction!(features::node_features, m)?)?;
     m.add("MODELS", vec!["gcnii", "gatii", "graphgps"])?;
     Ok(())
 }

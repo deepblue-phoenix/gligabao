@@ -20,8 +20,10 @@ from ._native import (
     LinkScore,
     Metrics,
     NewNode,
+    NodeFeatures,
     Sargo,
     TrainStatus,
+    node_features,
 )
 from .errors import (
     BadRequest,
@@ -37,6 +39,8 @@ __all__ = [
     "Graph",
     "NewNode",
     "Sargo",
+    "NodeFeatures",
+    "node_features",
     "Inference",
     "LinkScore",
     "LinkPrediction",

@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.265.0] - 2026-12-06
+
+### Added
+
+- `gligabao_sargo.node_features(graphs, *, vocab=None, max_types=32)`: for debugging, returns the input encoding the models receive: the node type vocabulary (built from the graphs as training builds it, or the given one), the labels of the rows of X and the initial matrix X (`(width, n)` float32 array per graph). Docs: `docs/graph_algo/node-input.md`.
+
 ## [0.264.0] - 2026-12-05
 
 ### Added
