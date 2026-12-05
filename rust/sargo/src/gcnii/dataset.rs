@@ -133,26 +133,66 @@ pub fn samples_from_split(
 fn build_samples(
     examples: Vec<(String, String, serde_json::Value)>,
 ) -> Result<(Vec<Sample>, Vec<String>), String> {
+    examples
+        .into_iter()
+        .map(|(name, class, v)| {
+            Graph::from_value(&v)
+                .map_err(|err| format!("{name}: {err}"))
+                .map(|graph| (name, class, graph))
+        })
+        .collect::<Result<Vec<_>, String>>()
+        .map(build_samples_from_graphs)
+}
+
+/// The samples and classes of graphs already built (no JSON): `(name, class, graph)` each. The classes are the sorted distinct ones, the samples
+/// are sorted by class, then name.
+fn build_samples_from_graphs(examples: Vec<(String, String, Graph)>) -> (Vec<Sample>, Vec<String>) {
     let classes: Vec<String> = examples
         .iter()
         .map(|e| e.1.clone())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let mut samples = examples
+    let mut samples: Vec<Sample> = examples
         .into_iter()
-        .map(|(name, class, v)| {
-            Graph::from_value(&v)
-                .map_err(|err| format!("{name}: {err}"))
-                .map(|graph| Sample {
-                    path: name,
-                    graph,
-                    label: classes.binary_search(&class).unwrap(),
-                })
+        .map(|(name, class, graph)| Sample {
+            path: name,
+            graph,
+            label: classes.binary_search(&class).unwrap(),
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect();
     samples.sort_by(|a, b| (a.label, &a.path).cmp(&(b.label, &b.path)));
-    Ok((samples, classes))
+    (samples, classes)
+}
+
+/// Like `samples_from_split`, for graphs that are already built: `(graph, class)` pairs, no JSON. A graph without a class gets `default_class`
+/// (None: that is an error). Returns (training samples, validation samples, classes); the training set must not be empty.
+pub fn samples_from_graphs(
+    train: Vec<(Graph, Option<String>)>,
+    validation: Vec<(Graph, Option<String>)>,
+    default_class: Option<&str>,
+) -> Result<(Vec<Sample>, Vec<Sample>, Vec<String>), String> {
+    if train.is_empty() {
+        return Err("no graphs to train on".to_string());
+    }
+    let named = |prefix: &'static str, graphs: Vec<(Graph, Option<String>)>| {
+        graphs
+            .into_iter()
+            .enumerate()
+            .map(|(i, (graph, class))| {
+                let name = format!("{prefix}[{i}]");
+                class
+                    .or_else(|| default_class.map(String::from))
+                    .ok_or_else(|| format!("{name}: missing class"))
+                    .map(|class| (name, class, graph))
+            })
+            .collect::<Result<Vec<_>, String>>()
+    };
+    let mut examples = named("graphs", train)?;
+    examples.extend(named("validation", validation)?);
+    let (samples, classes) = build_samples_from_graphs(examples);
+    let (val, trained): (Vec<Sample>, Vec<Sample>) = samples.into_iter().partition(|s| s.path.starts_with("validation["));
+    Ok((trained, val, classes))
 }
 
 #[cfg(test)]
@@ -167,6 +207,24 @@ mod tests {
         assert_eq!((train.len(), val.len()), (2, 1));
         assert!(train.iter().all(|s| s.label == 1) && val[0].label == 0);
         assert!(samples_from_split(&[], &[doc("a")]).is_err());
+    }
+
+    #[test]
+    fn typed_split_matches_the_document_one() {
+        let g = |edges: &[(usize, usize)]| Graph::new(3, edges).unwrap();
+        let (train, val, classes) = samples_from_graphs(
+            vec![(g(&[(0, 1)]), Some("b".into())), (g(&[]), Some("b".into()))],
+            vec![(g(&[(1, 2)]), Some("a".into()))],
+            None,
+        )
+        .unwrap();
+        assert_eq!(classes, vec!["a", "b"]);
+        assert_eq!((train.len(), val.len()), (2, 1));
+        assert!(train.iter().all(|s| s.label == 1) && val[0].label == 0);
+        assert!(samples_from_graphs(vec![], vec![], None).is_err());
+        assert!(samples_from_graphs(vec![(g(&[]), None)], vec![], None).is_err(), "no class and no default");
+        let (_, _, classes) = samples_from_graphs(vec![(g(&[]), None)], vec![], Some("_")).unwrap();
+        assert_eq!(classes, vec!["_"]);
     }
 
     #[test]

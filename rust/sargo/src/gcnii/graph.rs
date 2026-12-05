@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 /// Renormalized adjacency Â = D^-1/2 (A+I) D^-1/2 as rows of (col, value).
+#[derive(Clone)]
 pub struct Graph {
     pub n: usize,
     pub rows: Vec<Vec<(usize, f32)>>,

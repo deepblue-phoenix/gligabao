@@ -5,6 +5,17 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.264.0] - 2026-12-05
+
+### Added
+
+- A third PyPI package, `gligabao-sargo` (`clients/py_sargo`, Rust crate `rust/sargo_py`): the graph models of sargo (GCNII\*, GATII\*, GraphGPS) as a Rust extension called in the Python process (PyO3 + numpy). No server, no HTTP, no JSON: `Graph` is built from Python lists or numpy arrays and `Sargo(models_dir=... | weights=... | config=...)` has `infer`, `embed`, `link`, `link_eval`, `train`, `train_link`, `train_status`, `train_cancel` and `wait`, returning Python objects and numpy arrays. Per-user models use the same directory layout as sargo. `ops/pypi.py --build_sargo_py` builds the wheel of the machine it runs on (Linux and macOS; Windows fails early; one `abi3` wheel per platform, tested in a fresh virtual environment) and the default release builds it on Linux and macOS. Docs: `docs/sargo-python.md`, `docs/pypi.md`.
+- sargo has a typed Rust API for the graph models (`sargo::api`, `gcnii::train::classify`, `gcnii::link::rank`, `gcnii::link_eval::compare_typed`, typed `Job` / `TrainStatus` and `UserModels::start_samples` / `start_link_samples` / `train_status` / `cancel_training`, `dataset::samples_from_graphs`), with defaults for the options.
+
+### Changed
+
+- sargo: the HTTP server, the LLM providers and the router are now behind the default cargo feature `server` (`ureq` is optional); the `sargo` binary needs it (the default build is unchanged). The HTTP handlers of the graph models are thin wrappers over the typed API; the JSON they answer is unchanged.
+
 ## [0.263.0] - 2026-12-05
 
 ### Added

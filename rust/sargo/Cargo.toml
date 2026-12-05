@@ -16,6 +16,16 @@ members = ["graph-core"]
 graph-core = { path = "graph-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-ureq = "2"
+ureq = { version = "2", optional = true }
 # toml: parses config.toml into the `Config` struct (src/config.rs).
 toml = "0.8"
+
+[features]
+# `server`: the HTTP server, the LLM providers (ureq) and the router. Off for a library user of the graph models only (`sargo_py`).
+default = ["server"]
+server = ["dep:ureq"]
+
+[[bin]]
+name = "sargo"
+path = "src/main.rs"
+required-features = ["server"]

@@ -122,10 +122,76 @@ pub fn score_all(model: &GcniiStar, graph: &Graph, node: &NewNode, method: Metho
         .collect())
 }
 
+/// One entry of a link prediction.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkScore {
+    pub node: usize,
+    /// The name of the node (None when it has none).
+    pub name: Option<String>,
+    pub score: f32,
+    /// True for the nodes in `node.neighbors` (the links already known).
+    pub connected: bool,
+}
+
+/// The result of `rank`: the scores of the new node against the nodes of the graph, best first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkPrediction {
+    pub method: Method,
+    /// The index of the new node (= the number of nodes of the graph).
+    pub node: usize,
+    pub nodes: usize,
+    pub scores: Vec<LinkScore>,
+}
+
+impl LinkPrediction {
+    /// `{"method", "node": idx of the new node, "nodes": n, "scores": [{"node", "name"?, "score", "connected"}, ..]}`.
+    pub fn to_value(&self) -> Value {
+        let scores: Vec<Value> = self
+            .scores
+            .iter()
+            .map(|s| {
+                let mut item = json!({"node": s.node, "score": s.score, "connected": s.connected});
+                if let Some(name) = &s.name {
+                    item["name"] = json!(name);
+                }
+                item
+            })
+            .collect();
+        json!({"method": self.method.name(), "node": self.node, "nodes": self.nodes, "scores": scores})
+    }
+}
+
 /// Scores `node` against every node of `graph` with `method` (None: the head if the model has one, else the cosine); the result is
 /// sorted by score, best first, cut to `top_k` when given.
-/// `{"method", "node": idx of the new node, "nodes": n, "scores": [{"node", "name"?, "score", "connected"}, ..]}`;
-/// `connected` is true for the nodes in `node.neighbors` (the links already known).
+pub fn rank(
+    model: &GcniiStar,
+    graph: &Graph,
+    node: &NewNode,
+    top_k: Option<usize>,
+    method: Option<Method>,
+) -> Result<LinkPrediction, String> {
+    let n = graph.n;
+    let method = method.unwrap_or_else(|| Method::default_for(model));
+    let mut scored: Vec<(usize, f32)> = score_all(model, graph, node, method)?.into_iter().enumerate().collect();
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    scored.truncate(top_k.unwrap_or(n));
+    Ok(LinkPrediction {
+        method,
+        node: n,
+        nodes: n,
+        scores: scored
+            .into_iter()
+            .map(|(i, score)| LinkScore {
+                node: i,
+                name: Some(graph.names[i].clone()).filter(|name| !name.is_empty()),
+                score,
+                connected: node.neighbors.contains(&i),
+            })
+            .collect(),
+    })
+}
+
+/// `rank` as JSON (see `LinkPrediction::to_value`).
 pub fn predict(
     model: &GcniiStar,
     graph: &Graph,
@@ -133,22 +199,7 @@ pub fn predict(
     top_k: Option<usize>,
     method: Option<Method>,
 ) -> Result<Value, String> {
-    let n = graph.n;
-    let method = method.unwrap_or_else(|| Method::default_for(model));
-    let mut scored: Vec<(usize, f32)> = score_all(model, graph, node, method)?.into_iter().enumerate().collect();
-    scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    scored.truncate(top_k.unwrap_or(n));
-    let scores: Vec<Value> = scored
-        .into_iter()
-        .map(|(i, score)| {
-            let mut item = json!({"node": i, "score": score, "connected": node.neighbors.contains(&i)});
-            if !graph.names[i].is_empty() {
-                item["name"] = json!(graph.names[i]);
-            }
-            item
-        })
-        .collect();
-    Ok(json!({"method": method.name(), "node": n, "nodes": n, "scores": scores}))
+    rank(model, graph, node, top_k, method).map(|p| p.to_value())
 }
 
 #[cfg(test)]

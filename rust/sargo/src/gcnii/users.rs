@@ -12,8 +12,8 @@
 //! behind `Mutex`es held only for a lookup or an insert, never while training or reading a file. A loaded model is an
 //! `Arc<UserModel>`, so inference borrows it without copying the weights and a retrain swaps the `Arc`, never mutating it.
 
-use super::dataset::samples_from_split;
-use super::link_eval::{compare, EvalOptions};
+use super::dataset::{samples_from_split, Sample};
+use super::link_eval::{compare_typed, EvalOptions, LinkEval};
 use super::link_train::{train_link, Encoder, LinkOptions};
 use super::model::{kind_of_request, GcniiStar, DEFAULT_DEPTH, DEFAULT_HIDDEN};
 use super::train::{evaluate, train_with, TrainControl, TrainOptions};
@@ -45,7 +45,7 @@ pub struct UserModels {
     /// The loaded models with the modification time of the weights file they were loaded from: another process (or another instance of a
     /// cluster, through a restore) may replace the file, and `get` then loads it again.
     models: Mutex<HashMap<String, (Option<SystemTime>, Arc<UserModel>)>>,
-    jobs: Mutex<HashMap<String, Value>>,
+    jobs: Mutex<HashMap<String, Job>>,
     /// The control of the running (or last) training of each user: its progress, and the flag that stops it.
     controls: Mutex<HashMap<String, Arc<TrainControl>>>,
 }
@@ -120,9 +120,180 @@ fn model_kind(doc: &Value) -> Result<Kind, UserError> {
     kind_of_request(model, attention).map_err(|err| (400, err))
 }
 
-/// The outcome of a training: the model and the numbers the job reports (accuracy and loss on the training graphs and, if there were validation
-/// graphs, on those; for a link training the link metrics, see `link_eval.rs`).
-type Trained = (UserModel, Value);
+/// The numbers a finished training reports: accuracy and loss on the training graphs and, if there were validation graphs, on those; for a
+/// link training the link metrics (see `link_eval.rs`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Classify {
+        accuracy: f32,
+        loss: f32,
+        /// (accuracy, loss) on the validation graphs.
+        validation: Option<(f32, f32)>,
+    },
+    Link {
+        link_loss: f32,
+        /// An `Err` is the reason the metrics could not be computed (the training itself worked).
+        link_eval: Result<LinkEval, String>,
+        validation: Option<Result<LinkEval, String>>,
+    },
+}
+
+fn link_eval_value(eval: &Result<LinkEval, String>) -> Value {
+    match eval {
+        Ok(e) => e.to_value(),
+        Err(err) => json!({"error": err}),
+    }
+}
+
+impl Outcome {
+    fn extend(&self, out: &mut Value) {
+        match self {
+            Outcome::Classify { accuracy, loss, validation } => {
+                out["accuracy"] = json!(accuracy);
+                out["loss"] = json!(loss);
+                if let Some((val_accuracy, val_loss)) = validation {
+                    out["val_accuracy"] = json!(val_accuracy);
+                    out["val_loss"] = json!(val_loss);
+                }
+            }
+            Outcome::Link { link_loss, link_eval, validation } => {
+                out["task"] = json!("link");
+                out["link_loss"] = json!(link_loss);
+                out["link_eval"] = link_eval_value(link_eval);
+                if let Some(v) = validation {
+                    out["val_link_eval"] = link_eval_value(v);
+                }
+            }
+        }
+    }
+}
+
+/// What a training is doing or did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobState {
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl JobState {
+    pub fn name(self) -> &'static str {
+        match self {
+            JobState::Running => "running",
+            JobState::Done => "done",
+            JobState::Failed => "failed",
+            JobState::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// Which training.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Task {
+    Classify,
+    Link,
+}
+
+impl Task {
+    pub fn name(self) -> &'static str {
+        match self {
+            Task::Classify => "classify",
+            Task::Link => "link",
+        }
+    }
+}
+
+/// One training of a user: how it was asked for, its state and, when it ended, how it went.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Job {
+    pub state: JobState,
+    pub task: Task,
+    pub graphs: usize,
+    pub validation_graphs: usize,
+    pub classes: Vec<String>,
+    pub epochs: usize,
+    /// Link training only: `frozen` or `train`.
+    pub encoder: Option<String>,
+    /// Link training only: whether it started from the user's current model.
+    pub from_current: Option<bool>,
+    pub started_unix: u64,
+    pub finished_unix: Option<u64>,
+    /// Why a `Failed` job failed.
+    pub error: Option<String>,
+    /// The numbers of a `Done` job.
+    pub outcome: Option<Outcome>,
+}
+
+impl Job {
+    /// The job as the HTTP API shows it (`status`, `task`, `graphs`, ..).
+    pub fn to_value(&self) -> Value {
+        let mut out = json!({
+            "status": self.state.name(),
+            "task": self.task.name(),
+            "graphs": self.graphs,
+            "validation_graphs": self.validation_graphs,
+            "classes": self.classes,
+            "epochs": self.epochs,
+            "started_unix": self.started_unix,
+        });
+        if let Some(encoder) = &self.encoder {
+            out["encoder"] = json!(encoder);
+        }
+        if let Some(from_current) = self.from_current {
+            out["from_current"] = json!(from_current);
+        }
+        if let Some(t) = self.finished_unix {
+            out["finished_unix"] = json!(t);
+        }
+        if let Some(err) = &self.error {
+            out["error"] = json!(err);
+        }
+        if let Some(outcome) = &self.outcome {
+            outcome.extend(&mut out);
+        }
+        out
+    }
+}
+
+/// The state of the last training of a user, with the progress of the training that is running.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrainStatus {
+    pub user_id: String,
+    /// Whether the user has a saved model.
+    pub trained: bool,
+    pub job: Option<Job>,
+    /// The last finished epoch and its mean loss, while the job runs (the loss only after the first epoch).
+    pub epoch: Option<usize>,
+    pub epoch_loss: Option<f32>,
+    /// The mean loss of every finished epoch (also after the job ended).
+    pub epoch_losses: Option<Vec<f32>>,
+}
+
+impl TrainStatus {
+    /// `{"user_id", "trained", "job": {..} | null}`.
+    pub fn to_value(&self) -> Value {
+        match &self.job {
+            None => json!({"user_id": self.user_id, "trained": self.trained, "job": null}),
+            Some(job) => {
+                let mut job = job.to_value();
+                if let Some(epoch) = self.epoch {
+                    job["epoch"] = json!(epoch);
+                }
+                if let Some(loss) = self.epoch_loss {
+                    job["epoch_loss"] = json!(loss);
+                }
+                if let Some(losses) = &self.epoch_losses {
+                    job["epoch_losses"] = json!(losses);
+                }
+                json!({"user_id": self.user_id, "trained": self.trained, "job": job})
+            }
+        }
+    }
+}
+
+/// The outcome of a training: the model and the numbers the job reports.
+type Trained = (UserModel, Outcome);
 
 /// Writes the model of a user (weights through a temporary name, then the classes).
 fn save_user_model(dir: &Path, model: &GcniiStar, classes: &[String]) -> Result<(), String> {
@@ -136,50 +307,118 @@ fn save_user_model(dir: &Path, model: &GcniiStar, classes: &[String]) -> Result<
 /// Trains, evaluates on the training data (and on the validation data, if any) and saves the model of one user into `dir`.
 fn run_training(
     dir: &Path,
-    docs: &[Value],
-    validation: &[Value],
+    samples: &[Sample],
+    val_samples: &[Sample],
+    classes: Vec<String>,
     opts: &TrainOptions,
     ctl: &TrainControl,
 ) -> Result<Trained, String> {
-    let (samples, val_samples, classes) = samples_from_split(docs, validation)?;
-    let model = train_with(&samples, &classes, opts, Some(ctl)).ok_or_else(|| CANCELLED.to_string())?;
-    let (accuracy, loss) = evaluate(&model, &samples)?;
-    let mut numbers = json!({"accuracy": accuracy, "loss": loss});
-    if !val_samples.is_empty() {
-        let (val_accuracy, val_loss) = evaluate(&model, &val_samples)?;
-        numbers["val_accuracy"] = json!(val_accuracy);
-        numbers["val_loss"] = json!(val_loss);
-    }
+    let model = train_with(samples, &classes, opts, Some(ctl)).ok_or_else(|| CANCELLED.to_string())?;
+    let (accuracy, loss) = evaluate(&model, samples)?;
+    let validation = if val_samples.is_empty() {
+        None
+    } else {
+        Some(evaluate(&model, val_samples)?)
+    };
     save_user_model(dir, &model, &classes)?;
-    Ok((UserModel { model, classes }, numbers))
+    Ok((UserModel { model, classes }, Outcome::Classify { accuracy, loss, validation }))
 }
 
 /// Trains the link head (see `link_train.rs`) of the model of one user, starting from `init` (the user's model) if given, evaluates both ways
 /// to predict links on the training graphs (and on the validation ones) and saves the model, with its head, into `dir`.
 fn run_link_training(
     dir: &Path,
-    docs: &[Value],
-    validation: &[Value],
+    samples: &[Sample],
+    val_samples: &[Sample],
+    found_classes: Vec<String>,
     opts: &LinkOptions,
     init: Option<Arc<UserModel>>,
     ctl: &TrainControl,
 ) -> Result<Trained, String> {
-    let (samples, val_samples, found_classes) = samples_from_split(docs, validation)?;
     let classes = init.as_ref().map_or(found_classes, |m| m.classes.clone());
     let start = init.map(|m| m.model.clone());
-    let model = train_link(&samples, &classes, start, opts, Some(ctl))?.ok_or_else(|| CANCELLED.to_string())?;
+    let model = train_link(samples, &classes, start, opts, Some(ctl))?.ok_or_else(|| CANCELLED.to_string())?;
     let eval = EvalOptions {
         seed: opts.seed,
         ..Default::default()
     };
-    let scored = |set: &[super::dataset::Sample]| compare(&model, set, &eval).unwrap_or_else(|err| json!({"error": err}));
-    let (_, last_loss) = ctl.progress();
-    let mut numbers = json!({"task": "link", "link_loss": last_loss, "link_eval": scored(&samples)});
-    if !val_samples.is_empty() {
-        numbers["val_link_eval"] = scored(&val_samples);
-    }
+    let scored = |set: &[Sample]| compare_typed(&model, set, &eval);
+    let (_, link_loss) = ctl.progress();
+    let outcome = Outcome::Link {
+        link_loss,
+        link_eval: scored(samples),
+        validation: if val_samples.is_empty() { None } else { Some(scored(val_samples)) },
+    };
     save_user_model(dir, &model, &classes)?;
-    Ok((UserModel { model, classes }, numbers))
+    Ok((UserModel { model, classes }, outcome))
+}
+
+/// The default seed: the time, so two trainings differ unless a seed is given.
+pub fn default_seed() -> u64 {
+    now_unix()
+}
+
+/// Checks training options (what the HTTP parser checks): `epochs`, `batch`, `hidden` and `depth` at least 1, `lr` a number above 0.
+pub fn check_train_options(opts: &TrainOptions) -> Result<(), UserError> {
+    let at_least_1 = |name: &str, n: usize| {
+        if n >= 1 {
+            Ok(())
+        } else {
+            Err((400, format!("{name} must be a whole number >= 1")))
+        }
+    };
+    at_least_1("epochs", opts.epochs)?;
+    at_least_1("batch", opts.batch)?;
+    at_least_1("hidden", opts.hidden)?;
+    at_least_1("depth", opts.depth)?;
+    if opts.lr > 0.0 && opts.lr.is_finite() {
+        Ok(())
+    } else {
+        Err((400, "lr must be a number > 0".to_string()))
+    }
+}
+
+/// Checks link training options: the training options, `holdout` between 0 and 1, `class_weight` >= 0 and not set with a frozen encoder.
+pub fn check_link_options(opts: &LinkOptions) -> Result<(), UserError> {
+    check_train_options(&TrainOptions {
+        epochs: opts.epochs,
+        lr: opts.lr,
+        batch: opts.batch,
+        hidden: opts.hidden,
+        depth: opts.depth,
+        kind: opts.kind,
+        seed: opts.seed,
+        grad_stats: None,
+        grad_map: None,
+    })?;
+    if !(opts.holdout > 0.0 && opts.holdout < 1.0) {
+        return Err((400, "holdout must be a number between 0 and 1".to_string()));
+    }
+    if !(opts.class_weight >= 0.0 && opts.class_weight.is_finite()) {
+        return Err((400, "class_weight must be a number >= 0".to_string()));
+    }
+    if opts.encoder == Encoder::Frozen && opts.class_weight > 0.0 {
+        return Err((400, "class_weight needs encoder train".to_string()));
+    }
+    Ok(())
+}
+
+/// The encoder mode and the `init` flag of a link training from what was asked (both optional): the encoder is `frozen` when starting from the
+/// user's model (the default), `train` when `init` is false; `init` defaults to true for a frozen encoder, else false.
+pub fn link_mode(encoder: Option<Encoder>, init: Option<bool>, class_weight: f32) -> Result<(Encoder, bool), UserError> {
+    let encoder = match (encoder, init) {
+        (Some(e), _) => e,
+        (None, Some(false)) => Encoder::Train,
+        (None, _) => Encoder::Frozen,
+    };
+    let init = init.unwrap_or(encoder == Encoder::Frozen);
+    if encoder == Encoder::Frozen && !init {
+        return Err((400, "a frozen encoder needs init (a model to start from)".to_string()));
+    }
+    if encoder == Encoder::Frozen && class_weight > 0.0 {
+        return Err((400, "class_weight needs encoder train".to_string()));
+    }
+    Ok((encoder, init))
 }
 
 /// The body of a link training: the classification options' keys plus `holdout` (0..1, default 0.2), `encoder` (`frozen` | `train`, default
@@ -193,12 +432,9 @@ pub fn link_options_from_value(doc: &Value) -> Result<(LinkOptions, bool), UserE
         Some(v) => Some(v.as_bool().ok_or((400, "init must be true or false".to_string()))?),
     };
     let encoder = match get("encoder") {
-        Some(v) => Encoder::parse(v.as_str().unwrap_or("")).map_err(|err| (400, err))?,
-        None if init_flag == Some(false) => Encoder::Train,
-        None if init_flag == Some(true) => Encoder::Frozen,
-        None => Encoder::Frozen,
+        Some(v) => Some(Encoder::parse(v.as_str().unwrap_or("")).map_err(|err| (400, err))?),
+        None => None,
     };
-    let init = init_flag.unwrap_or(encoder == Encoder::Frozen);
     let holdout = get("holdout").map_or(Ok(0.2), |v| {
         v.as_f64()
             .filter(|&x| x > 0.0 && x < 1.0)
@@ -209,12 +445,7 @@ pub fn link_options_from_value(doc: &Value) -> Result<(LinkOptions, bool), UserE
             .filter(|&x| x >= 0.0 && x.is_finite())
             .ok_or((400, "class_weight must be a number >= 0".to_string()))
     })?;
-    if encoder == Encoder::Frozen && !init {
-        return Err((400, "a frozen encoder needs init (a model to start from)".to_string()));
-    }
-    if encoder == Encoder::Frozen && class_weight > 0.0 {
-        return Err((400, "class_weight needs encoder train".to_string()));
-    }
+    let (encoder, init) = link_mode(encoder, init_flag, class_weight as f32)?;
     Ok((
         LinkOptions {
             epochs: base.epochs,
@@ -300,29 +531,33 @@ impl UserModels {
         }))
     }
 
-    /// The state of the last training of a user.
+    /// The state of the last training of a user, as the HTTP API shows it (see `TrainStatus::to_value`).
     pub fn status(&self, user_id: &str) -> Result<Value, UserError> {
+        self.train_status(user_id).map(|s| s.to_value())
+    }
+
+    /// The state of the last training of a user.
+    pub fn train_status(&self, user_id: &str) -> Result<TrainStatus, UserError> {
         check_user_id(user_id)?;
         let trained = self.user_dir(user_id).join(WEIGHTS_FILE).is_file();
-        Ok(match locked(&self.jobs).get(user_id) {
-            Some(job) => {
-                let mut job = job.clone();
-                if job["status"] == "running" {
-                    if let Some(ctl) = locked(&self.controls).get(user_id) {
-                        let (epoch, loss) = ctl.progress();
-                        job["epoch"] = json!(epoch);
-                        if epoch > 0 {
-                            job["epoch_loss"] = json!(loss);
-                        }
-                    }
-                }
-                // every finished epoch's loss (also after the job ended), so a watcher that polls slower than the epochs misses none
-                if let Some(ctl) = locked(&self.controls).get(user_id) {
-                    job["epoch_losses"] = json!(ctl.epoch_losses());
-                }
-                json!({"user_id": user_id, "trained": trained, "job": job})
+        let job = locked(&self.jobs).get(user_id).cloned();
+        let controls = locked(&self.controls).get(user_id).cloned();
+        let running = job.as_ref().is_some_and(|j| j.state == JobState::Running);
+        let (epoch, epoch_loss) = match (&controls, running) {
+            (Some(ctl), true) => {
+                let (epoch, loss) = ctl.progress();
+                (Some(epoch), Some(loss).filter(|_| epoch > 0))
             }
-            None => json!({"user_id": user_id, "trained": trained, "job": null}),
+            _ => (None, None),
+        };
+        Ok(TrainStatus {
+            user_id: user_id.to_string(),
+            trained,
+            epoch,
+            epoch_loss,
+            // every finished epoch's loss (also after the job ended), so a watcher that polls slower than the epochs misses none
+            epoch_losses: job.as_ref().and(controls.as_ref()).map(|ctl| ctl.epoch_losses()),
+            job,
         })
     }
 
@@ -337,18 +572,36 @@ impl UserModels {
         opts: TrainOptions,
     ) -> Result<Value, UserError> {
         check_user_id(user_id)?;
-        let (_, _, classes) = samples_from_split(docs, validation).map_err(|err| (400, err))?;
-        let job = json!({
-            "status": "running",
-            "task": "classify",
-            "graphs": docs.len(),
-            "validation_graphs": validation.len(),
-            "classes": classes,
-            "epochs": opts.epochs,
-            "started_unix": now_unix(),
-        });
-        let (docs, validation) = (docs.to_vec(), validation.to_vec());
-        self.launch(user_id, job, move |dir, ctl| run_training(dir, &docs, &validation, &opts, ctl))
+        let (samples, val_samples, classes) = samples_from_split(docs, validation).map_err(|err| (400, err))?;
+        let job = self.start_samples(user_id, samples, val_samples, classes, opts)?;
+        Ok(json!({"user_id": user_id, "job": job.to_value()}))
+    }
+
+    /// Like `start`, for samples that are already built (no JSON): the training and validation samples and the class names their labels index.
+    pub fn start_samples(
+        self: &Arc<Self>,
+        user_id: &str,
+        samples: Vec<Sample>,
+        val_samples: Vec<Sample>,
+        classes: Vec<String>,
+        opts: TrainOptions,
+    ) -> Result<Job, UserError> {
+        check_user_id(user_id)?;
+        let job = Job {
+            state: JobState::Running,
+            task: Task::Classify,
+            graphs: samples.len(),
+            validation_graphs: val_samples.len(),
+            classes: classes.clone(),
+            epochs: opts.epochs,
+            encoder: None,
+            from_current: None,
+            started_unix: now_unix(),
+            finished_unix: None,
+            error: None,
+            outcome: None,
+        };
+        self.launch(user_id, job, move |dir, ctl| run_training(dir, &samples, &val_samples, classes, &opts, ctl))
     }
 
     /// Starts the link-prediction training of the model of `user_id` (see `link_train.rs`): the graphs need no `class` unless
@@ -365,7 +618,22 @@ impl UserModels {
         check_user_id(user_id)?;
         let needs_class = opts.class_weight > 0.0;
         let (docs, validation) = (with_default_class(docs, needs_class), with_default_class(validation, needs_class));
-        let (_, _, classes) = samples_from_split(&docs, &validation).map_err(|err| (400, err))?;
+        let (samples, val_samples, classes) = samples_from_split(&docs, &validation).map_err(|err| (400, err))?;
+        let job = self.start_link_samples(user_id, samples, val_samples, classes, opts, from_current)?;
+        Ok(json!({"user_id": user_id, "job": job.to_value()}))
+    }
+
+    /// Like `start_link`, for samples that are already built (no JSON; the labels index `classes`, any label when `opts.class_weight` is 0).
+    pub fn start_link_samples(
+        self: &Arc<Self>,
+        user_id: &str,
+        samples: Vec<Sample>,
+        val_samples: Vec<Sample>,
+        classes: Vec<String>,
+        opts: LinkOptions,
+        from_current: bool,
+    ) -> Result<Job, UserError> {
+        check_user_id(user_id)?;
         let init = if from_current {
             Some(
                 self.get(user_id)?
@@ -374,28 +642,33 @@ impl UserModels {
         } else {
             None
         };
-        let job = json!({
-            "status": "running",
-            "task": "link",
-            "graphs": docs.len(),
-            "validation_graphs": validation.len(),
-            "classes": classes,
-            "epochs": opts.epochs,
-            "encoder": format!("{:?}", opts.encoder).to_lowercase(),
-            "from_current": from_current,
-            "started_unix": now_unix(),
-        });
-        self.launch(user_id, job, move |dir, ctl| run_link_training(dir, &docs, &validation, &opts, init, ctl))
+        let job = Job {
+            state: JobState::Running,
+            task: Task::Link,
+            graphs: samples.len(),
+            validation_graphs: val_samples.len(),
+            classes: classes.clone(),
+            epochs: opts.epochs,
+            encoder: Some(format!("{:?}", opts.encoder).to_lowercase()),
+            from_current: Some(from_current),
+            started_unix: now_unix(),
+            finished_unix: None,
+            error: None,
+            outcome: None,
+        };
+        self.launch(user_id, job, move |dir, ctl| {
+            run_link_training(dir, &samples, &val_samples, classes, &opts, init, ctl)
+        })
     }
 
     /// Registers the job (409 if the user is already training) and runs `work` on a background thread.
-    fn launch<F>(self: &Arc<Self>, user_id: &str, job: Value, work: F) -> Result<Value, UserError>
+    fn launch<F>(self: &Arc<Self>, user_id: &str, job: Job, work: F) -> Result<Job, UserError>
     where
         F: FnOnce(&Path, &TrainControl) -> Result<Trained, String> + Send + 'static,
     {
         {
             let mut jobs = locked(&self.jobs);
-            if jobs.get(user_id).is_some_and(|j| j["status"] == "running") {
+            if jobs.get(user_id).is_some_and(|j| j.state == JobState::Running) {
                 return Err((409, format!("a training for user {user_id} is already running")));
             }
             jobs.insert(user_id.to_string(), job.clone());
@@ -408,48 +681,56 @@ impl UserModels {
             let outcome = catch_unwind(AssertUnwindSafe(|| work(&dir, &ctl))).unwrap_or_else(|_| Err("training panicked".to_string()));
             this.finish(&user, running, outcome);
         });
-        Ok(json!({"user_id": user_id, "job": job}))
+        Ok(job)
     }
 
     /// Stops the running training of `user_id`: it ends (status `cancelled`) at its next batch, and the user's previous model, if any,
-    /// is left as it was. 409 if the user is not training.
+    /// is left as it was. 409 if the user is not training. Returns the status as the HTTP API shows it.
     pub fn cancel(&self, user_id: &str) -> Result<Value, UserError> {
+        self.cancel_training(user_id).map(|s| s.to_value())
+    }
+
+    /// `cancel`, with the typed status.
+    pub fn cancel_training(&self, user_id: &str) -> Result<TrainStatus, UserError> {
         check_user_id(user_id)?;
-        let running = locked(&self.jobs).get(user_id).is_some_and(|j| j["status"] == "running");
+        let running = locked(&self.jobs).get(user_id).is_some_and(|j| j.state == JobState::Running);
         match locked(&self.controls).get(user_id) {
             Some(ctl) if running => ctl.cancel.store(true, std::sync::atomic::Ordering::Relaxed),
             _ => return Err((409, format!("user {user_id} is not training"))),
         }
-        self.status(user_id)
+        self.train_status(user_id)
     }
 
     /// Records the outcome of a training: swaps in the new model and updates the job.
-    fn finish(&self, user_id: &str, job: Value, outcome: Result<Trained, String>) {
-        let done_at = now_unix();
+    fn finish(&self, user_id: &str, job: Job, outcome: Result<Trained, String>) {
+        let finished_unix = Some(now_unix());
         let finished = match outcome {
-            Ok((model, numbers)) => {
+            Ok((model, outcome)) => {
                 let mtime = weights_mtime(&self.user_dir(user_id));
                 locked(&self.models).insert(user_id.to_string(), (mtime, Arc::new(model)));
-                let mut done = json!({"status": "done", "finished_unix": done_at});
-                if let (Value::Object(base), Value::Object(extra)) = (&mut done, numbers) {
-                    base.extend(extra);
+                Job {
+                    state: JobState::Done,
+                    finished_unix,
+                    outcome: Some(outcome),
+                    ..job
                 }
-                done
             }
-            Err(err) if err == CANCELLED => json!({"status": "cancelled", "finished_unix": done_at}),
+            Err(err) if err == CANCELLED => Job {
+                state: JobState::Cancelled,
+                finished_unix,
+                ..job
+            },
             Err(err) => {
                 eprintln!("gcnii training of user {user_id} failed: {err}");
-                json!({"status": "failed", "error": err, "finished_unix": done_at})
+                Job {
+                    state: JobState::Failed,
+                    error: Some(err),
+                    finished_unix,
+                    ..job
+                }
             }
         };
-        let merged = match (job, finished) {
-            (Value::Object(mut base), Value::Object(extra)) => {
-                base.extend(extra);
-                Value::Object(base)
-            }
-            (_, extra) => extra,
-        };
-        locked(&self.jobs).insert(user_id.to_string(), merged);
+        locked(&self.jobs).insert(user_id.to_string(), finished);
     }
 }
 
@@ -578,6 +859,39 @@ mod tests {
         assert!(link_options_from_value(&json!({"encoder": "frozen", "class_weight": 1})).is_err());
         let (_, from_current) = link(json!({"init": false}));
         assert!(!from_current);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn typed_training_reports_a_typed_status() {
+        let dir = std::env::temp_dir().join(format!("sargo_gcnii_typed_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let models = Arc::new(UserModels::new(&dir).unwrap());
+        assert_eq!(models.train_status("erin").unwrap().job, None);
+        let (samples, val, classes) = samples_from_split(&docs(), &[]).unwrap();
+        let opts = options_from_value(&json!({"epochs": 3, "hidden": 4, "depth": 2, "seed": 1})).unwrap();
+        check_train_options(&opts).unwrap();
+        let job = models.start_samples("erin", samples, val, classes, opts).unwrap();
+        assert_eq!((job.state, job.task, job.epochs), (JobState::Running, Task::Classify, 3));
+        let start = Instant::now();
+        let status = loop {
+            let s = models.train_status("erin").unwrap();
+            if s.job.as_ref().unwrap().state != JobState::Running || start.elapsed() > Duration::from_secs(60) {
+                break s;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let done = status.job.as_ref().unwrap();
+        assert_eq!(done.state, JobState::Done, "{status:?}");
+        assert!(matches!(done.outcome, Some(Outcome::Classify { validation: None, .. })));
+        assert_eq!(status.epoch_losses.as_ref().map(Vec::len), Some(3));
+        assert_eq!(status.to_value()["job"]["status"], "done");
+        assert!(models.cancel_training("erin").is_err(), "it is over");
+        let bad = TrainOptions { epochs: 0, ..options_from_value(&json!({})).unwrap() };
+        assert_eq!(check_train_options(&bad).unwrap_err().0, 400);
+        assert!(link_mode(Some(Encoder::Frozen), Some(false), 0.0).is_err());
+        assert_eq!(link_mode(None, Some(false), 1.0).unwrap(), (Encoder::Train, false));
+        assert_eq!(link_mode(None, None, 0.0).unwrap(), (Encoder::Frozen, true));
         let _ = fs::remove_dir_all(dir);
     }
 

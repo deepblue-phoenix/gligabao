@@ -296,21 +296,52 @@ pub fn evaluate(model: &GcniiStar, samples: &[Sample]) -> Result<(f32, f32), Str
     ))
 }
 
-/// The inference result of one graph as JSON: `class` (name if `classes` has it, else the index), `index`,
-/// `logits`, `probabilities` (a map class -> p when `classes` is given) and the graph size.
-pub fn infer(model: &GcniiStar, graph: &Graph, classes: &[String]) -> serde_json::Value {
+/// The inference result of one graph: `class` (name if `classes` has it, else the index), `index`, `logits`, `probabilities` (one per
+/// class, in class order) and the graph size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Inference {
+    pub class: String,
+    pub index: usize,
+    pub logits: Vec<f32>,
+    /// (class name, probability) in class order.
+    pub probabilities: Vec<(String, f32)>,
+    pub nodes: usize,
+    pub edges: usize,
+}
+
+impl Inference {
+    /// The JSON of `POST /v1/gcnii/infer`: `probabilities` is a map class -> p.
+    pub fn to_value(&self) -> serde_json::Value {
+        json!({
+            "class": self.class,
+            "index": self.index,
+            "logits": self.logits,
+            "probabilities": self.probabilities.iter().map(|(name, p)| (name.clone(), json!(p))).collect::<serde_json::Map<_, _>>(),
+            "nodes": self.nodes,
+            "edges": self.edges,
+        })
+    }
+}
+
+/// Runs the model on one graph (typed result, see `Inference`).
+pub fn classify(model: &GcniiStar, graph: &Graph, classes: &[String]) -> Inference {
     let logits = model.logits(graph, &model.vocab.initial_matrix(graph));
     let probs = softmax(&logits);
     let best = argmax(&logits);
     let name = |i: usize| classes.get(i).cloned().unwrap_or_else(|| i.to_string());
-    json!({
-        "class": name(best),
-        "index": best,
-        "logits": logits,
-        "probabilities": (0..probs.len()).map(|i| (name(i), json!(probs[i]))).collect::<serde_json::Map<_, _>>(),
-        "nodes": graph.n,
-        "edges": graph.degree.iter().sum::<usize>() / 2,
-    })
+    Inference {
+        class: name(best),
+        index: best,
+        probabilities: (0..probs.len()).map(|i| (name(i), probs[i])).collect(),
+        logits,
+        nodes: graph.n,
+        edges: graph.degree.iter().sum::<usize>() / 2,
+    }
+}
+
+/// The inference result of one graph as JSON (see `Inference::to_value`).
+pub fn infer(model: &GcniiStar, graph: &Graph, classes: &[String]) -> serde_json::Value {
+    classify(model, graph, classes).to_value()
 }
 
 #[cfg(test)]
@@ -401,5 +432,8 @@ mod tests {
         assert!(acc > 0.9, "accuracy {acc}");
         let out = infer(&model, &data[1].graph, &classes);
         assert_eq!(out["class"], "clique");
+        let typed = classify(&model, &data[1].graph, &classes);
+        assert_eq!((typed.class.as_str(), typed.index, typed.probabilities.len()), ("clique", 1, 2));
+        assert_eq!(typed.to_value(), out, "the JSON is the typed result, serialised");
     }
 }

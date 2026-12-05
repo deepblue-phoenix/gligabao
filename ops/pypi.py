@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Builds and uploads the two PyPI packages of gligabao. See docs/pypi.md.
+"""Builds and uploads the three PyPI packages of gligabao. See docs/pypi.md.
 
   gligabao         clients/py          the Python client (pure Python, one wheel + sdist)
   gligabao-server  clients/py_server   the server: one wheel per platform, each with the Go binary + gligabao.toml
+  gligabao-sargo   clients/py_sargo    the sargo graph models (GCNII*, GATII*, GraphGPS) as a Rust extension module, called in
+                                       process (PyO3, crate rust/sargo_py): one wheel per platform, built with maturin
 
 REQUIREMENT: like ops/build.py, this program must run natively on Linux, macOS and Windows (standard library only, no
 shell, no sh/cp/rm). The shell script run_pypi.sh at the repo root is only a wrapper for Linux/macOS.
@@ -19,10 +21,13 @@ sargo (the Rust model router) is embedded into the server binary of a wheel: by 
 Linux machine, for its CPU architecture), and for macOS / Windows only with an explicit --sargo, because Rust needs a
 native toolchain per OS (run the build on that OS). --no-sargo leaves it out everywhere.
 
+gligabao-sargo is a Rust extension, so like sargo it cannot be cross-built: --build_sargo_py builds the wheel of the machine this
+program runs on, for Linux and macOS (Windows is not supported yet and fails early with a message).
+
 Usage: python ops/pypi.py [build flags] [--upload [--test] [--yes]]    (Windows: py ops/pypi.py ...)
 
-With no build or upload flag, it does the usual release: --build_client --build_server_linux --arch amd64 --upload
-(the upload asks for confirmation; --test and --yes still apply).
+With no build or upload flag, it does the usual release: --build_client --build_server_linux --arch amd64 [--build_sargo_py, on Linux
+and macOS] --upload (the upload asks for confirmation; --test and --yes still apply).
 """
 
 from __future__ import annotations
@@ -44,10 +49,15 @@ import build as gb_build
 ROOT = gb_build.ROOT
 CLIENT_DIR = ROOT / "clients" / "py"
 SERVER_DIR = ROOT / "clients" / "py_server"
+SARGO_PY_DIR = ROOT / "clients" / "py_sargo"  # the Python side of gligabao-sargo
+SARGO_PY_CRATE = ROOT / "rust" / "sargo_py"  # its Rust crate (PyO3), which maturin builds
 STAGE_ROOT = ROOT / "build" / "pypi"
 WHEEL_HOOK = ROOT / "ops" / "pypi_wheel_platform_tag_hook.py"  # copied next to pyproject.toml in each staging directory
 
 PY_TOOLS = ("build", "twine", "pytest")  # pip distributions this program runs with `python -m`
+SARGO_PY_TOOLS = ("maturin",)  # also needed to build gligabao-sargo (and cargo: https://rustup.rs)
+SARGO_PY_OSES = ("linux", "darwin")  # where gligabao-sargo can be built for now; Windows is not supported yet
+MACOS_MINIMUM = "12.0"  # the macOS minimum of the gligabao-sargo wheel, the same as the server wheels
 
 
 # ---------------------------------------------------------------------------------------------
@@ -152,8 +162,8 @@ def python_module(module: str,
 # Side effects
 
 
-def missing_tools() -> list[str]:
-    """pip distributions of PY_TOOLS that are not installed. Asks the package metadata, not `import`, because the
+def missing_tools(tools: Sequence[str] = PY_TOOLS) -> list[str]:
+    """pip distributions among `tools` that are not installed. Asks the package metadata, not `import`, because the
     module name `build` is shadowed by ops/build.py in this process."""
     def installed(name: str) -> bool:
         try:
@@ -162,11 +172,11 @@ def missing_tools() -> list[str]:
         except importlib.metadata.PackageNotFoundError:
             return False
 
-    return [name for name in PY_TOOLS if not installed(name)]
+    return [name for name in tools if not installed(name)]
 
 
-def ensure_python_tools() -> None:
-    missing = missing_tools()
+def ensure_python_tools(extra: Sequence[str] = ()) -> None:
+    missing = missing_tools((*PY_TOOLS, *extra))
     if missing:
         gb_build.run(python_module("pip", "install", "--quiet", *missing))
 
@@ -296,12 +306,89 @@ def build_server(os_names: Sequence[str],
 
 
 # ---------------------------------------------------------------------------------------------
+# gligabao-sargo: a Rust extension module built with maturin, for the machine this runs on (Rust does not cross-compile)
+
+
+def sargo_py_stage() -> Path:
+    return STAGE_ROOT / f"sargo-py-{gb_build.host_os()}-{gb_build.host_arch()}"
+
+
+def sargo_py_pyproject(text: str,
+                       version: str,
+                       crate: Path) -> str:
+    """The pyproject.toml of the staging copy: the repo version, and the manifest of the crate as an absolute path (the copy is elsewhere)."""
+    stamped = re.sub(r'^version\s*=\s*"[^"]*"', f'version = "{version}"', text, count=1, flags=re.MULTILINE)
+    return re.sub(r'^manifest-path\s*=\s*"[^"]*"', f'manifest-path = "{(crate / "Cargo.toml").as_posix()}"', stamped, count=1, flags=re.MULTILINE)
+
+
+def sargo_py_wheels(version: str) -> list[Path]:
+    return sorted((SARGO_PY_DIR / "dist").glob(f"gligabao_sargo-{version}-*.whl"))
+
+
+def stage_sargo_py(version: str) -> Path:
+    stage = sargo_py_stage()
+    shutil.rmtree(stage, ignore_errors=True)
+    stage.mkdir(parents=True)
+    (stage / "pyproject.toml").write_text(
+        sargo_py_pyproject((SARGO_PY_DIR / "pyproject.toml").read_text(encoding="utf-8"), version, SARGO_PY_CRATE), encoding="utf-8")
+    shutil.copy2(SARGO_PY_DIR / "README.md", stage / "README.md")
+    shutil.copytree(SARGO_PY_DIR / "python", stage / "python", ignore=shutil.ignore_patterns("__pycache__", "*.so", "*.pyd"))
+    return stage
+
+
+def sargo_py_env(os_name: str) -> dict[str, str]:
+    """The environment of the maturin build of a platform; Windows is not supported yet (fails before anything is built)."""
+    if os_name == "windows":
+        raise gb_build.BuildError("gligabao-sargo is not supported on Windows yet: build it on Linux or macOS")
+    return {"MACOSX_DEPLOYMENT_TARGET": MACOS_MINIMUM} if os_name == "darwin" else {}
+
+
+def venv_python(venv_dir: Path) -> Path:
+    return venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def test_sargo_py_wheel(wheel: Path,
+                        stage: Path) -> None:
+    """Installs the wheel in a fresh virtual environment (so what is tested is what is published) and runs the tests of clients/py_sargo."""
+    venv_dir = stage / "venv"
+    gb_build.run([sys.executable, "-m", "venv", str(venv_dir)])
+    python = str(venv_python(venv_dir))
+    gb_build.run([python, "-m", "pip", "install", "--quiet", str(wheel), "pytest"])
+    gb_build.run([python, "-m", "pytest", "-q", str(SARGO_PY_DIR / "tests")], cwd=stage)
+
+
+def build_sargo_py(opts: Options) -> None:
+    version = gb_build.read_version()
+    host = gb_build.host_os()
+    if opts.arch not in (None, gb_build.host_arch()):
+        raise gb_build.BuildError(f"gligabao-sargo cannot be cross-built (Rust): build it on a {opts.arch} machine, not on {gb_build.host_arch()}")
+    gb_build.log(f"Building gligabao-sargo {version} for {host}/{gb_build.host_arch()}")
+    env = sargo_py_env(host)
+    stage = stage_sargo_py(version)
+    # The wheel is tagged by maturin for this machine (on Linux manylinux with the glibc of the build machine, so build on an oldish distro).
+    gb_build.run(python_module("maturin", "build", "--release", "--out", str(stage / "dist")),
+                 cwd=stage, env={**gb_build.cargo_path_env(), **env})
+    # maturin wrote into the staging directory: only the wheels of this platform and version are replaced in dist/; the wheels of other
+    # platforms and versions stay there.
+    dist = SARGO_PY_DIR / "dist"
+    dist.mkdir(exist_ok=True)
+    built = [Path(shutil.copy2(w, dist / w.name)) for w in sorted((stage / "dist").glob("*.whl"))]
+    if not built:
+        raise gb_build.BuildError("maturin built no wheel")
+    for wheel in built:
+        test_sargo_py_wheel(wheel, stage)
+        gb_build.run(python_module("twine", "check", str(wheel)))
+
+
+# ---------------------------------------------------------------------------------------------
 # Upload
 
 
 def upload_files() -> list[Path]:
     server_version = gb_build.read_version()
-    return [*client_files(read_client_version()), *sorted((SERVER_DIR / "dist").glob(f"gligabao_server-{server_version}-*.whl"))]
+    return [*client_files(read_client_version()),
+            *sorted((SERVER_DIR / "dist").glob(f"gligabao_server-{server_version}-*.whl")),
+            *sargo_py_wheels(server_version)]
 
 
 def upload(test_pypi: bool,
@@ -309,7 +396,7 @@ def upload(test_pypi: bool,
     files = upload_files()
     if not files:
         raise gb_build.BuildError(
-            f"nothing to upload: no files for gligabao {read_client_version()} / gligabao-server {gb_build.read_version()} "
+            f"nothing to upload: no files for gligabao {read_client_version()} / gligabao-server and gligabao-sargo {gb_build.read_version()} "
             "in the dist/ directories; build first")
     target = "TestPyPI" if test_pypi else "PyPI"
     gb_build.log(f"To upload to {target}:")
@@ -329,7 +416,7 @@ def upload(test_pypi: bool,
 
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Build and upload the PyPI packages gligabao (client) and gligabao-server (one wheel per platform).",
+        description="Build and upload the PyPI packages gligabao (client), gligabao-server (one wheel per platform) and gligabao-sargo (the sargo graph models as a Rust extension).",
         epilog="Auth: set TWINE_PASSWORD to your API token (pypi-...); TWINE_USERNAME defaults to __token__. "
                "Otherwise twine uses ~/.pypirc or prompts.")
     build = parser.add_argument_group("build flags")
@@ -339,7 +426,8 @@ def make_parser() -> argparse.ArgumentParser:
     build.add_argument("--build_server_darwin", action="store_true", help="the server for macOS (amd64, arm64)")
     build.add_argument("--build_server_windows", action="store_true", help="the server for Windows (amd64, arm64)")
     build.add_argument("--build_server_host", action="store_true", help="the server for the platform this program runs on")
-    build.add_argument("--arch", choices=gb_build.ARCHES, help="restrict the server builds above to one architecture")
+    build.add_argument("--build_sargo_py", action="store_true", help="build gligabao-sargo (the sargo graph models as a Rust extension, via maturin) for this machine: Linux or macOS, needs cargo")
+    build.add_argument("--arch", choices=gb_build.ARCHES, help="restrict the server builds above to one architecture (--build_sargo_py only builds for this machine: it fails on another architecture)")
     build.add_argument("--sargo", action="store_true", help="include sargo in the wheels of every requested platform (default: Linux only; macOS and Windows need a Mac / Windows machine)")
     build.add_argument("--no-sargo", action="store_true", help="build the wheels without sargo, also on Linux")
     build.add_argument("--no-admin-ui", action="store_true", help="build the server without the embedded admin UI (default: embedded; needs node + npm)")
@@ -363,30 +451,35 @@ def apply_defaults(args: argparse.Namespace) -> argparse.Namespace:
     """With no build or upload flag at all (only modifiers like --test, --yes, --no-admin-ui, --no-sargo, or nothing), do the usual
     release: build the client and the Linux amd64 server, then upload (the upload still asks for confirmation unless --yes)."""
     named = (args.build_client, args.build_server, args.build_server_linux, args.build_server_darwin,
-             args.build_server_windows, args.build_server_host, args.upload, args.arch)
+             args.build_server_windows, args.build_server_host, args.build_sargo_py, args.upload, args.arch)
     if any(named):
         return args
-    return argparse.Namespace(**{**vars(args), "build_client": True, "build_server_linux": True, "arch": "amd64", "upload": True})
+    return argparse.Namespace(**{**vars(args), "build_client": True, "build_server_linux": True, "arch": "amd64", "upload": True,
+                                 "build_sargo_py": gb_build.host_os() in SARGO_PY_OSES})
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = make_parser()
     args = apply_defaults(parser.parse_args(argv))
     os_names = requested_oses(args)
-    if not (args.build_client or os_names or args.upload):
+    if not (args.build_client or os_names or args.build_sargo_py or args.upload):
         parser.error("nothing to do: give a build flag and/or --upload")
     if args.test and not args.upload:
         parser.error("--test only applies with --upload")
     if args.sargo and args.no_sargo:
         parser.error("--sargo and --no-sargo exclude each other")
-    if args.arch and not os_names:
-        parser.error("--arch only applies to the --build_server* flags")
+    if args.arch and not (os_names or args.build_sargo_py):
+        parser.error("--arch only applies to the --build_server* and --build_sargo_py flags")
     try:
-        ensure_python_tools()
+        if args.build_sargo_py:
+            sargo_py_env(gb_build.host_os())  # fail before the slow steps
+        ensure_python_tools(SARGO_PY_TOOLS if args.build_sargo_py else ())
         if args.build_client:
             build_client()
         if os_names:
             build_server(os_names, Options(admin_ui=not args.no_admin_ui, arch=args.arch, sargo=True if args.sargo else False if args.no_sargo else None))
+        if args.build_sargo_py:
+            build_sargo_py(Options(arch=args.arch))
         if args.upload:
             upload(args.test, args.yes)
     except gb_build.BuildError as err:

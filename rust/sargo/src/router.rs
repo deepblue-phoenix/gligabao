@@ -28,6 +28,7 @@
 //! A request body is borrowed as `&[u8]`, parsed into an owned `InferenceRequest`, then lent
 //! (`&`) to the provider. Nothing is cloned on the way.
 
+use crate::api::{user_error, Gcnii, ModelRef};
 use crate::error::RouterError;
 use crate::gcnii::embed::embed as gcnii_embed;
 use crate::gcnii::graph::Graph;
@@ -46,10 +47,8 @@ pub struct Router {
     /// `None` = no API key was configured for that provider.
     anthropic: Option<AnthropicProvider>,
     openai: Option<OpenAiProvider>,
-    /// A loaded GCNII* model and its class names; `None` = `POST /v1/gcnii/infer` is disabled.
-    gcnii: Option<(GcniiStar, Vec<String>)>,
-    /// The per-user GCNII* models; `None` = `user_id` requests and training are disabled (no `[gcnii] models_dir`).
-    users: Option<Arc<UserModels>>,
+    /// The graph models: the global one (`POST /v1/gcnii/infer` without `user_id`) and the per-user ones.
+    gcnii: Gcnii,
 }
 
 impl Router {
@@ -58,15 +57,14 @@ impl Router {
         Router {
             anthropic,
             openai,
-            gcnii: None,
-            users: None,
+            gcnii: Gcnii::new(None, None),
         }
     }
 
     /// The same router with per-user GCNII* models (training and inference by `user_id`).
     pub fn with_gcnii_users(self, users: Arc<UserModels>) -> Router {
         Router {
-            users: Some(users),
+            gcnii: self.gcnii.with_users(users),
             ..self
         }
     }
@@ -74,34 +72,18 @@ impl Router {
     /// The same router with a GCNII* model served at `POST /v1/gcnii/infer`.
     pub fn with_gcnii(self, model: GcniiStar, classes: Vec<String>) -> Router {
         Router {
-            gcnii: Some((model, classes)),
+            gcnii: self.gcnii.with_global(model, classes),
             ..self
         }
     }
 
     /// The model for a request: the one of its `user_id` when given (404 if that user has none), else the global one.
-    /// Returns the model and the class names it has by default.
     fn gcnii_model(&self, doc: &Value) -> Result<ModelRef<'_>, RouterError> {
-        match doc.get("user_id").and_then(|v| v.as_str()) {
-            Some(user_id) => {
-                let users = self.users_or_503()?;
-                let found = users.get(user_id).map_err(user_error)?;
-                found
-                    .map(ModelRef::User)
-                    .ok_or_else(|| RouterError::new(404, &format!("user {user_id} has no trained gcnii model")))
-            }
-            None => self
-                .gcnii
-                .as_ref()
-                .map(|(model, classes)| ModelRef::Global(model, classes))
-                .ok_or_else(|| RouterError::new(503, "gcnii is not configured (set [gcnii] weights, or pass a user_id)")),
-        }
+        self.gcnii.model(doc.get("user_id").and_then(|v| v.as_str()))
     }
 
     fn users_or_503(&self) -> Result<&Arc<UserModels>, RouterError> {
-        self.users
-            .as_ref()
-            .ok_or_else(|| RouterError::new(503, "per-user gcnii is not configured (set [gcnii] models_dir)"))
+        self.gcnii.users()
     }
 
     /// `POST /v1/gcnii/embed`: body `{"graph": {...}, "user_id"?, "normalize": bool?}` -> `{"embedding": [..], "dim": N}`.
@@ -313,31 +295,6 @@ fn parse_body(body: &[u8]) -> Result<Value, RouterError> {
     serde_json::from_slice(body).map_err(|err| RouterError::new(400, &format!("invalid request JSON: {}", err)))
 }
 
-fn user_error((status, message): (u16, String)) -> RouterError {
-    RouterError::new(status, &message)
-}
-
-/// The model a gcnii request runs on: a user's (shared, not copied) or the global one (borrowed from the router).
-enum ModelRef<'a> {
-    User(Arc<crate::gcnii::users::UserModel>),
-    Global(&'a GcniiStar, &'a [String]),
-}
-
-impl ModelRef<'_> {
-    fn model(&self) -> &GcniiStar {
-        match self {
-            ModelRef::User(m) => &m.model,
-            ModelRef::Global(model, _) => model,
-        }
-    }
-
-    fn classes(&self) -> &[String] {
-        match self {
-            ModelRef::User(m) => &m.classes,
-            ModelRef::Global(_, classes) => classes,
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {

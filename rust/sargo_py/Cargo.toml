@@ -1,0 +1,19 @@
+[package]
+name = "sargo_py"
+version = "0.1.0"
+edition = "2021"
+description = "Python binding of the sargo graph models (GCNII*, GATII*, GraphGPS), called in process: no HTTP, no JSON"
+
+# A standalone package (not a member of the sargo workspace): maturin builds it into the `gligabao_sargo._native` module.
+[workspace]
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+# Only the graph models: no HTTP server, no LLM providers (the `server` feature of sargo is off).
+sargo = { path = "../sargo", default-features = false }
+# abi3-py39: one wheel per OS/architecture for every Python >= 3.9.
+pyo3 = { version = "0.23", features = ["extension-module", "abi3-py39"] }
+numpy = "0.23"

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "gligabao-sargo"
+# The version of the repo (VERSION at the repo root): ops/pypi.py stamps it into the staging copy of this file, 0.0.0 here only marks "not built by ops/pypi.py".
+version = "0.0.0"
+description = "The sargo graph models (GCNII*, GATII*, GraphGPS) called in process from Python: no server, no HTTP, no JSON"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.21"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.maturin]
+# The Rust crate lives with the other Rust code; this directory only has the Python side.
+manifest-path = "../../rust/sargo_py/Cargo.toml"
+python-source = "python"
+module-name = "gligabao_sargo._native"
+# abi3: one wheel per OS / architecture for every Python >= 3.9 (the crate sets the abi3-py39 feature).
+features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

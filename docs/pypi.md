@@ -1,18 +1,20 @@
 # Building and publishing the PyPI packages
 
-gligabao is published on PyPI as two packages, so that people who only call gligabao do not download the server:
+gligabao is published on PyPI as three packages, so that people who only call gligabao do not download the server, and people who only want the graph models do not either:
 
 | Package | Directory | What it is | Wheels |
 |---|---|---|---|
 | `gligabao` | `clients/py` | the Python client | one pure-Python wheel and an sdist |
 | `gligabao-server` | `clients/py_server` | the server: the Go binary (admin UI embedded) and the default `gligabao.toml` | one wheel per platform |
+| `gligabao-sargo` | `clients/py_sargo` (Python side), `rust/sargo_py` (Rust crate) | the sargo graph models (GCNII\*, GATII\*, GraphGPS) as a Rust extension module, called in process (see [sargo-python.md](sargo-python.md)) | one wheel per platform, built on that platform |
 
 ```sh
 pip install gligabao            # the client
 pip install gligabao-server     # the server: `gligabao-server serve` (or `gligabao serve`)
+pip install gligabao-sargo      # the graph models in process (no server, no HTTP)
 ```
 
-Both are built and uploaded by `ops/pypi.py`. Like [`ops/build.py`](build.md), it is portable Python (standard library only) and runs natively on Linux, macOS and Windows: `python ops/pypi.py ...` (Windows: `py ops/pypi.py ...`). `./run_pypi.sh` is a thin wrapper for Linux/macOS that calls it with the same flags.
+All three are built and uploaded by `ops/pypi.py`. Like [`ops/build.py`](build.md), it is portable Python (standard library only) and runs natively on Linux, macOS and Windows: `python ops/pypi.py ...` (Windows: `py ops/pypi.py ...`). `./run_pypi.sh` is a thin wrapper for Linux/macOS that calls it with the same flags.
 
 ## Where the code is
 
@@ -63,9 +65,13 @@ pip cannot compile Go, so the wheels contain a binary that was cross-compiled be
 - Not included: the Python ML sidecar (`ml_sidecar/`, training). Use the Docker image for it. The directories the config names (`datasets_training`, `evals_*`, `ontology`) are not shipped either; they are resolved like for any other binary, relative to the database or as given by the flags.
 - The database and its neighbours (`--db`, default `data/gligabao.db`) are created relative to the current directory, not in site-packages.
 
+## gligabao-sargo
+
+A Rust extension (PyO3, built with [maturin](https://www.maturin.rs)), so like sargo it cannot be cross-built: `--build_sargo_py` builds the wheel of the machine it runs on, with that machine's cargo. **Linux and macOS only**; on Windows it fails at once saying so. It builds one `abi3` wheel per OS and architecture that works for every Python >= 3.9. The wheel gets the platform tag maturin finds for the build machine (on Linux `manylinux_<glibc of the build machine>`), so build on an oldish distribution to keep it installable on older ones. The version is the repo `VERSION` (written into the staging copy of `clients/py_sargo/pyproject.toml`, `build/pypi/sargo-py-<os>-<arch>/`). The built wheel is installed into a fresh virtual environment and the tests of `clients/py_sargo/tests` run against it before it is accepted.
+
 ## Building
 
-With no build or upload flag, `./run_pypi.sh` does the usual release: `--build_client --build_server_linux --arch amd64 --upload` (the Linux amd64 wheel with sargo, and the client). The upload still asks for confirmation; `./run_pypi.sh --test` does the same to TestPyPI and `--yes` skips the question.
+With no build or upload flag, `./run_pypi.sh` does the usual release: `--build_client --build_server_linux --arch amd64 --upload` (the Linux amd64 wheel with sargo, and the client), plus `--build_sargo_py` on Linux and macOS. The upload still asks for confirmation; `./run_pypi.sh --test` does the same to TestPyPI and `--yes` skips the question.
 
 Building and uploading are separate steps: building writes into the `dist/` directory of each package, uploading sends what is in those directories. Giving both in one call does both, building first.
 
@@ -78,10 +84,11 @@ Building and uploading are separate steps: building writes into the `dist/` dire
 ./run_pypi.sh --build_server_host                  # the platform this machine runs
 ./run_pypi.sh --build_server --no-admin-ui         # without the embedded admin UI (no node needed)
 ./run_pypi.sh --build_server_linux --no-sargo      # Linux without sargo
+./run_pypi.sh --build_sargo_py                     # clients/py_sargo/dist: the wheel of this machine (Linux, macOS)
 ```
 
 - The admin UI is built once per call (`admin_ui/`, needs node and npm, like `ops/build.py`) and embedded in every binary. `--no-admin-ui` leaves it out.
-- Python tools (`build`, `twine`, `pytest`) are installed with pip if missing.
+- Python tools (`build`, `twine`, `pytest`, and `maturin` for `--build_sargo_py`) are installed with pip if missing. `--build_sargo_py` also needs cargo ([rustup](https://rustup.rs)).
 - Tests run first: the client tests before the client is built, the launcher tests before the server wheels.
 - A build replaces only the file of its own target and version. Building Linux today and macOS tomorrow leaves both in `dist/`, and `dist/` may keep wheels of older versions (they are never uploaded).
 - Each wheel is checked with `twine check`.
@@ -95,7 +102,7 @@ export TWINE_PASSWORD=pypi-...                     # an API token; TWINE_USERNAM
 ./run_pypi.sh --build_client --build_server --upload
 ```
 
-`--upload` sends every file of the current versions that is in the `dist/` directories: the client's wheel and sdist (version from `clients/py/pyproject.toml`) and all server wheels that were built (version from `VERSION`). It lists them and asks for confirmation (`--yes` skips it). If a platform was never built, it is not uploaded, so build all platforms before the release. PyPI never accepts the same file twice: to republish, bump the version.
+`--upload` sends every file of the current versions that is in the `dist/` directories: the client's wheel and sdist (version from `clients/py/pyproject.toml`), and all server and gligabao-sargo wheels that were built (version from `VERSION`). It lists them and asks for confirmation (`--yes` skips it). If a platform was never built, it is not uploaded, so build all platforms before the release. PyPI never accepts the same file twice: to republish, bump the version.
 
 Release steps for a new server version: bump `VERSION` and the changelog (see [AGENTS.md](../AGENTS.md)); build everything; upload to TestPyPI and try `pip install -i https://test.pypi.org/simple/ gligabao-server`; upload to PyPI. A new client version only needs `version` in `clients/py/pyproject.toml` raised.
 

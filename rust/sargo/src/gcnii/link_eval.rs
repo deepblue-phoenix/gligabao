@@ -140,8 +140,43 @@ pub fn case_metrics(scores: &[f32], known: &[usize], targets: &[usize]) -> Optio
     ))
 }
 
-/// The mean metrics of `method` over the cases: `{"cases", "auc", "mrr", "hits_at_10"}`.
-pub fn evaluate(model: &GcniiStar, cases: &[Case], method: Method) -> Result<Value, String> {
+/// The mean metrics of one method over the cases.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Metrics {
+    pub cases: usize,
+    pub auc: f32,
+    pub mrr: f32,
+    pub hits_at_10: f32,
+}
+
+impl Metrics {
+    /// `{"cases", "auc", "mrr", "hits_at_10"}`.
+    pub fn to_value(&self) -> Value {
+        json!({"cases": self.cases, "auc": self.auc, "mrr": self.mrr, "hits_at_10": self.hits_at_10})
+    }
+}
+
+/// Both approaches on the same cases; `head` is None for a model without a link head.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinkEval {
+    pub cases: usize,
+    pub cosine: Metrics,
+    pub head: Option<Metrics>,
+}
+
+impl LinkEval {
+    /// `{"cases", "cosine": {...}, "head": {...} | null}`.
+    pub fn to_value(&self) -> Value {
+        json!({
+            "cases": self.cases,
+            "cosine": self.cosine.to_value(),
+            "head": self.head.map_or(Value::Null, |h| h.to_value()),
+        })
+    }
+}
+
+/// The mean metrics of `method` over the cases.
+pub fn measure(model: &GcniiStar, cases: &[Case], method: Method) -> Result<Metrics, String> {
     let results: Vec<(f32, f32, f32)> = cases
         .iter()
         .map(|c| Ok(case_metrics(&score_all(model, &c.graph, &c.node, method)?, &c.node.neighbors, &c.targets)))
@@ -150,27 +185,37 @@ pub fn evaluate(model: &GcniiStar, cases: &[Case], method: Method) -> Result<Val
         .flatten()
         .collect();
     let mean = |pick: fn(&(f32, f32, f32)) -> f32| results.iter().map(pick).sum::<f32>() / results.len().max(1) as f32;
-    Ok(json!({
-        "cases": results.len(),
-        "auc": mean(|r| r.0),
-        "mrr": mean(|r| r.1),
-        "hits_at_10": mean(|r| r.2),
-    }))
+    Ok(Metrics {
+        cases: results.len(),
+        auc: mean(|r| r.0),
+        mrr: mean(|r| r.1),
+        hits_at_10: mean(|r| r.2),
+    })
+}
+
+/// The mean metrics of `method` over the cases as JSON: `{"cases", "auc", "mrr", "hits_at_10"}`.
+pub fn evaluate(model: &GcniiStar, cases: &[Case], method: Method) -> Result<Value, String> {
+    measure(model, cases, method).map(|m| m.to_value())
+}
+
+/// Both approaches on the same cases (typed result).
+pub fn compare_typed(model: &GcniiStar, samples: &[Sample], opts: &EvalOptions) -> Result<LinkEval, String> {
+    let all = cases(samples, opts)?;
+    let head = if model.link.is_some() {
+        Some(measure(model, &all, Method::Head)?)
+    } else {
+        None
+    };
+    Ok(LinkEval {
+        cases: all.len(),
+        cosine: measure(model, &all, Method::Cosine)?,
+        head,
+    })
 }
 
 /// Both approaches on the same cases: `{"cases", "cosine": {...}, "head": {...} | null}` (`head` is null for a model without a link head).
 pub fn compare(model: &GcniiStar, samples: &[Sample], opts: &EvalOptions) -> Result<Value, String> {
-    let all = cases(samples, opts)?;
-    let head = if model.link.is_some() {
-        evaluate(model, &all, Method::Head)?
-    } else {
-        Value::Null
-    };
-    Ok(json!({
-        "cases": all.len(),
-        "cosine": evaluate(model, &all, Method::Cosine)?,
-        "head": head,
-    }))
+    compare_typed(model, samples, opts).map(|e| e.to_value())
 }
 
 #[cfg(test)]
