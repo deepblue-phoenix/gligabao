@@ -36,3 +36,7 @@ X is the raw input, not H0. Each model projects it with its own W0 (`hidden × i
 
 - `name` is metadata only, not a feature. It is kept in `Graph.names` and echoed in the embedding export (`embed.rs`, `names`, only when at least one node has a name).
 - A key/value attribute set has no path into X today. Supporting it would mean adding rows to `initial_matrix` (and a vocabulary per key), which grows `Dims::in_features`.
+
+## Looking at it from Python
+
+`gligabao_sargo.node_features(graphs, vocab=None, max_types=32)` returns the vocabulary, the labels of the rows of X and X itself for each graph, for debugging; see [sargo-python.md](../sargo-python.md).

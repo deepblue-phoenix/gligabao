@@ -8,7 +8,7 @@ Where the code is:
 |---|---|
 | `rust/sargo/src/api.rs` | the typed API of the models (`Gcnii`: the global model and the per-user models, the default options) that the HTTP router and the binding both run on |
 | `rust/sargo` feature `server` (default) | the HTTP server, the LLM providers and the router; the binding builds sargo with `default-features = false`, so none of it (nor `ureq`) is linked |
-| `rust/sargo_py/` | the PyO3 crate (`convert.rs`, `graph.rs`, `results.rs`, `engine.rs`), built as `gligabao_sargo._native` |
+| `rust/sargo_py/` | the PyO3 crate (`convert.rs`, `graph.rs`, `results.rs`, `engine.rs`, `features.rs`, `rwse.rs`), built as `gligabao_sargo._native` |
 | `clients/py_sargo/` | the Python side: `errors.py`, `__init__.py`, the `.pyi` stubs, the tests, the maturin `pyproject.toml` |
 
 Build and release: [pypi.md](pypi.md#gligabao-sargo) (Linux and macOS, one `abi3` wheel per platform, version = the repo `VERSION`). Development: `cd clients/py_sargo && maturin develop --release && pytest`.
@@ -53,6 +53,22 @@ The keyword arguments override the config. The models directory has the same lay
 `model` is `"gcnii"` (the default), `"gatii"` or `"graphgps"`; the options have the defaults of the HTTP API (30 epochs, lr 0.01, batch 4, hidden 16, depth 16, a random seed). `labels` is one class name per graph (strings); the classes are the sorted distinct names, over the training and validation graphs together. Training runs on a Rust thread: `train` returns at once with the running `Job` unless `wait=True` (it then returns the finished job, raises `TrainingFailed` if it failed, and Ctrl-C works while it waits); poll with `train_status` (`epoch`, `epoch_loss`, `epoch_losses`) or `wait`. A finished model replaces the user's previous one, a cancelled or failed training leaves it as it was. The link training and its `encoder` / `init` rules are those of the HTTP `task: "link"` (see [graph_algo/](graph_algo/)).
 
 The GIL is released while a model runs or a training starts, so threads call it in parallel (one training at a time per user).
+
+## Debugging the input of the models
+
+Two functions return what the models compute before any weight is applied, as float32 numpy arrays:
+
+```python
+from gligabao_sargo import node_features, random_walk
+
+nf = node_features([g1, g2], max_types=32)   # vocab=[...] to use a given vocabulary
+nf.vocab, nf.width, nf.row_names, nf.x        # the vocabulary, the rows of X, one (width, n) matrix X per graph
+rw = random_walk(g1)
+rw.adjacency, rw.transition, rw.returns, rw.rwse, rw.steps
+```
+
+- `node_features(graphs, *, vocab=None, max_types=32)` returns `NodeFeatures`: the node type vocabulary (built from the graphs the way training builds it, or the one given), the labels of the rows of X and X itself, the input encoding described in [graph_algo/node-input.md](graph_algo/node-input.md).
+- `random_walk(graph)` returns `RandomWalk`: the adjacency `A`, the transition matrix `P = D^-1 A`, the return probabilities `(P^k)_ii` for k = 1..16 (`returns`) and the standardized RWSE that the MLP of [GraphGPS](graph_algo/graphgps.md) receives (`rwse`); `steps` is K (16). In `graph-core`, `graphgps::rwse::compute` is `returns` followed by `standardize`.
 
 ## Errors
 
