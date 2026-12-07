@@ -10,6 +10,12 @@
 //!   sargo gcnii train-link DIR --save FILE [--init FILE] [--encoder frozen|train] [--class-weight X=0] [--holdout X=0.2]
 //!                          [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16] [--model M]
 //!   sargo gcnii eval-link DIR --load FILE [--nodes N=5] [--reveal X=0.5] [--seed N]
+//!   sargo gcnii enrich GRAPH.json|- --ontology ONTOLOGY.json --load FILE [--top-k K=3] [--threshold X=0] [--method cosine|head]
+//!   sargo gcnii eval-enrich DIR --load FILE
+//!
+//! The enrichment task (`enrich.rs`): graph documents with `"base": B` (nodes `0..B` the concepts, the rest from an ontology, the edges between
+//! them the grounding) train with `train-link` as they are; `eval-enrich` tests on such graphs with the grounding hidden; `enrich` proposes, for a graph that
+//! was never grounded, the ontology nodes (a graph document too) to attach to each concept.
 //!
 //! `--model` picks the model of a new one: `gcnii` (the default), `gatii` (learned graph attention, the same as `--attention`) or `graphgps`
 //! (RWSE + a GCNII* layer and a global self-attention per layer, `graph-core/src/graphgps`). The weights file tells the model to the other commands.
@@ -33,6 +39,7 @@
 //! Flags can be written `--name value` or `-name value`.
 
 use super::dataset::load_dataset;
+use super::enrich::{self, Proposal};
 use super::embed::{embed, export_dataset, write_jsonl, Entry};
 use super::graph::Graph;
 use super::link::{predict, Method, NewNode};
@@ -53,6 +60,8 @@ pub const USAGE: &str = "usage: sargo gcnii train DIR --save FILE [--epochs N=30
        sargo gcnii link GRAPH.json|- --load FILE [--type T] [--name N] [--neighbors 0,3] [--top-k K] [--method cosine|head]
        sargo gcnii train-link DIR --save FILE [--init FILE] [--encoder frozen|train] [--class-weight X=0] [--holdout X=0.2] [--epochs N] [--lr X] [--batch N] [--seed N] [--hidden N] [--depth N] [--model M]
        sargo gcnii eval-link DIR --load FILE [--nodes N=5] [--reveal X=0.5] [--seed N]
+       sargo gcnii enrich GRAPH.json|- --ontology ONTOLOGY.json --load FILE [--top-k K=3] [--threshold X=0] [--method cosine|head]
+       sargo gcnii eval-enrich DIR --load FILE
        (train also: [--grad-stats K] [--grad-map K] [--export-embeddings FILE] [--normalize])";
 
 /// `args`: everything after `gcnii`. Returns the process exit code.
@@ -128,6 +137,8 @@ fn dispatch(args: &[String]) -> Result<(), String> {
         "embed" => cmd_embed(input, Path::new(need("load")?), Path::new(need("out")?), flag_switch(&flags, "normalize")),
         "train-link" => cmd_train_link(input, Path::new(need("save")?), &flags),
         "eval-link" => cmd_eval_link(input, Path::new(need("load")?), &flags),
+        "eval-enrich" => cmd_eval_enrich(input, Path::new(need("load")?)),
+        "enrich" => cmd_enrich(input, Path::new(need("ontology")?), Path::new(need("load")?), &flags),
         "link" => cmd_link(input, Path::new(need("load")?), &flags),
         _ => Err(format!("unknown command {cmd:?}\n{USAGE}")),
     }
@@ -302,5 +313,25 @@ fn cmd_eval_link(dir: &str, load: &Path, flags: &HashMap<String, String>) -> Res
         seed: flag_num(flags, "seed", defaults.seed)?,
     };
     println!("{}", compare(&model, &samples, &opts)?);
+    Ok(())
+}
+
+fn cmd_eval_enrich(dir: &str, load: &Path) -> Result<(), String> {
+    let model = weights::load(load)?;
+    let (samples, _) = load_dataset(Path::new(dir))?;
+    println!("{}", enrich::evaluate(&model, &samples)?);
+    Ok(())
+}
+
+fn cmd_enrich(graph: &str, ontology: &Path, load: &Path, flags: &HashMap<String, String>) -> Result<(), String> {
+    let model = weights::load(load)?;
+    let g = read_graph(graph)?;
+    let onto = read_graph(&ontology.to_string_lossy())?;
+    let method = flags.get("method").map(|m| Method::parse(m)).transpose()?;
+    let proposal = Proposal {
+        top_k: flag_num(flags, "top-k", 3)?,
+        threshold: flag_num(flags, "threshold", 0.0)?,
+    };
+    println!("{}", enrich::rank(&model, &g, &onto, method, proposal)?);
     Ok(())
 }

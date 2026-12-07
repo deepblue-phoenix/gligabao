@@ -9,7 +9,7 @@
 //! `graph_core::gcnii`, `graph_core::gatii` or `graph_core::graphgps` and uses its `Dims`, `Workspace`, `workspace_len`, `init_params`.
 //! A model can be changed, extended or deleted without touching the others.
 //!
-//! `common/` holds only small pure functions and plain types (graph, features, RNG, scalar helpers, the link head, the error type) and
+//! `common/` holds only small pure functions and plain types (graph, features, RNG, scalar helpers, the link head, the enrichment task's examples and scoring, the error type) and
 //! the kernels of GCNII* that GATII* and GraphGPS also run (`common/layer.rs`). Changing it changes all models, so it stays small; code that
 //! only one model needs belongs to that model, even if another has a similar copy.
 //!

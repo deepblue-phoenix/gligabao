@@ -9,6 +9,8 @@ There are **two ways** to predict links, and both can be trained and tested side
 | `cosine` | the cosine of the two node embeddings of the classification model | only a trained classification model (no extra training) |
 | `head` | a **link-prediction head** trained to tell the edges of a graph from non-edges | a link training (see [Training the link head](#training-the-link-head)) |
 
+To ground a graph to an ontology (link the concepts of a graph to ontology nodes) with a model trained on grounded graphs, see [gcnii-enrich.md](gcnii-enrich.md).
+
 A model can hold both: a user's model keeps classifying and gets a link head. A user without a trained model gets `404`.
 
 ## Route

@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.267.0] - 2026-12-07
+
+### Added
+
+- Enrichment task for GCNII\*, GATII\* and GraphGPS: train on graphs that were grounded to an ontology and ground graphs that never were. A graph document may have `"base": B` (nodes `0..B` are the concepts, the rest come from the ontology, the edges between them are the grounding); `sargo gcnii train-link` hides every grounding edge from such a graph and trains the link head on them, `sargo gcnii eval-enrich DIR --load w` tests it, and `sargo gcnii enrich G.json --ontology ONTO.json --load w [--top-k K] [--threshold X]` proposes the ontology nodes for each concept. The logic (examples and scoring) is `graph_core::common::enrich`, `no_std` and without allocation. Docs: `docs/graph_algo/gcnii-enrich.md`.
+
 ## [0.266.0] - 2026-12-06
 
 ### Added

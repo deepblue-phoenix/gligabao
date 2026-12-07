@@ -17,6 +17,7 @@ Three independent models, each in its own directory with its own `Dims`, paramet
 | `common/input.rs` | the argument groups of the passes: `Input` (parameters, graph, X), `Gradients`, `LinkTask`, `LinkGradients` |
 | `common/layer.rs` | the kernels of the GCNII* layer, the pooling and the head, which GATII* and GraphGPS also run |
 | `common/link.rs` | the link head, the cosine scorer, and the link loss on embeddings (`Workspace::link_grads` of each model uses it) |
+| `common/enrich.rs` | the enrichment task: link examples between the concepts of a graph and an ontology (`example`: hides the grounding edges, positives and negatives) and `score_cross`; see [gcnii-enrich.md](gcnii-enrich.md) |
 | `common/buf.rs`, `common/ffi.rs` | carving a work buffer; what the three C ABIs share |
 | `gcnii/` | GCNII*: `dims.rs` (size and layout), `init.rs`, `propagate.rs` (`Â h` and its backward), `workspace.rs` (buffers and passes), `ffi.rs`, `tests.rs` |
 | `gatii/` | GATII*: the same files plus `attention.rs` (the graph attention, forward and backward); its own tensors are the attention vectors (`Dims::att(l)`) and its own buffers the α weights of the kept layers and the attention scratch |

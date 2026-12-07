@@ -5,6 +5,8 @@
 //! probability sigmoid(logit). Symmetric, `hidden + 1` parameters (`GcniiStar::link`). A new head starts as a scaled cosine scorer, so it starts
 //! where the cosine method is and has to improve on it.
 //!
+//! A graph with a `base` (an enriched graph, `enrich.rs`) is a different example: all its grounding edges are hidden and are the positive pairs.
+//!
 //! One training example is one graph, each epoch: a `holdout` fraction of its edges (at least 1) are taken out and become the positive pairs,
 //! the encoder runs on the graph WITHOUT them (so it cannot see the answer), and as many random non-edges are the negative pairs; the loss is the
 //! binary cross-entropy of the pairs. Then, per `encoder`:
@@ -89,8 +91,19 @@ fn sample_negatives(n: usize, all: &HashSet<(usize, usize)>, count: usize, rng: 
         .collect()
 }
 
+/// True for a graph that gives link examples: an enriched graph (`base`) needs a grounding edge, any other at least 2 edges and 3 nodes.
+fn usable(g: &Graph) -> bool {
+    match g.base {
+        Some(base) => g.edges().iter().any(|&(a, b)| a < base && b >= base),
+        None => g.edges().len() >= 2 && g.n >= 3,
+    }
+}
+
 /// The example of a graph for this epoch (`None` if it has fewer than 2 edges, or no non-edge).
 pub fn make_example(model: &GcniiStar, g: &Graph, holdout: f32, rng: &mut Rng) -> Option<LinkExample> {
+    if let Some(base) = g.base {
+        return super::enrich::make_example(model, g, base, rng);
+    }
     let edges = g.edges();
     if edges.len() < 2 || g.n < 3 {
         return None;
@@ -187,8 +200,8 @@ pub fn train_link(
         }
     }
     let model = if base.link.is_some() { base } else { base.with_new_link_head(&mut rng) };
-    if !samples.iter().any(|s| s.graph.edges().len() >= 2 && s.graph.n >= 3) {
-        return Err("no graph with at least 2 edges to train link prediction on".to_string());
+    if !samples.iter().any(|s| usable(&s.graph)) {
+        return Err("no graph with at least 2 edges (or, for an enriched graph, a grounding edge) to train link prediction on".to_string());
     }
     println!(
         "link training on CPU (Rust): {}, encoder {:?}, holdout {}, class weight {}",

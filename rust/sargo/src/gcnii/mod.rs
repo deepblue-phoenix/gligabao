@@ -13,6 +13,7 @@
 //!   link.rs      link prediction: scores a new node against the nodes of a graph (cosine, or the link head)
 //!   link_train.rs  training the link head, next to the classification training
 //!   link_eval.rs   testing both ways to predict links on held-out nodes
+//!   enrich.rs    the enrichment task: link prediction between the concepts of a graph and an ontology (`graph-core/src/common/enrich.rs`)
 //!   weights.rs   the weights file
 //!   math.rs      RNG, softmax, argmax (from graph-core)
 //!   users.rs     one model per user id: training on request (background thread), the models on disk and in memory
@@ -25,6 +26,7 @@
 pub mod cli;
 pub mod dataset;
 pub mod embed;
+pub mod enrich;
 pub mod engine;
 pub mod features;
 pub mod graph;

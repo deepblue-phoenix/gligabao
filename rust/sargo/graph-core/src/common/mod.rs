@@ -5,6 +5,7 @@
 //!   rng, math         the RNG, the scalar helpers and constants (α, λ, β_l, softmax, cross-entropy, SGD)
 //!   error, input      the error type and the plain argument structs of the passes
 //!   link              the link head and the cosine scorer, and the link loss on embeddings
+//!   enrich            the enrichment task: link prediction on the pairs of a concept graph and an ontology (examples, scoring)
 //!   layer             the parts of GCNII* that GATII* and GraphGPS also use (kernels of the layer, the pooling and the head)
 //!   buf, ffi          carving a work buffer; what the C ABIs share
 //!
@@ -12,6 +13,7 @@
 //! has a copy of it.
 
 pub mod buf;
+pub mod enrich;
 pub mod error;
 pub mod features;
 pub mod ffi;

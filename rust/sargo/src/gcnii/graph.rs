@@ -2,6 +2,8 @@
 //!
 //! Graph document: `{"n": N, "edges": [[a,b],...], "nodes": [{"name": "...", "type": "..."}, ...]}`
 //! (`nodes` optional, one entry per node; `class` is only used by datasets, see `dataset.rs`).
+//! `"base": B` (optional, `1 <= B < n`) marks an enriched graph: the nodes `0..B` are the concepts of the input graph and the nodes `B..n`
+//! were added from an ontology, so the edges between the two parts are the grounding (see `enrich.rs`).
 
 use std::collections::BTreeSet;
 
@@ -16,6 +18,8 @@ pub struct Graph {
     pub names: Vec<String>,
     /// Type of every node ("" = none). One-hot encoded into X (`features.rs`).
     pub types: Vec<String>,
+    /// The number of concepts of an enriched graph (the nodes `0..base`, the rest being ontology nodes); `None` for a plain graph.
+    pub base: Option<usize>,
 }
 
 impl Graph {
@@ -55,6 +59,7 @@ impl Graph {
             degree: nbrs.iter().map(|s| s.len() - 1).collect(),
             names: vec![String::new(); n],
             types: vec![String::new(); n],
+            base: None,
         })
     }
 
@@ -81,7 +86,19 @@ impl Graph {
                 )
             })
             .collect();
-        let g = Graph::new(n, &edges)?;
+        let base = match v.get("base") {
+            None | Some(serde_json::Value::Null) => Ok(None),
+            Some(b) => b
+                .as_u64()
+                .map(|b| b as usize)
+                .filter(|&b| b >= 1 && b < n)
+                .map(Some)
+                .ok_or(format!("base must be a whole number in 1..{n}")),
+        }?;
+        let g = Graph {
+            base,
+            ..Graph::new(n, &edges)?
+        };
         match v.get("nodes") {
             None | Some(serde_json::Value::Null) => Ok(g),
             Some(nodes) => {
@@ -122,6 +139,14 @@ mod tests {
         assert!((dense(0, 1) - dense(1, 0)).abs() < 1e-7);
         assert!(dense(2, 2) > 0.0);
         assert_eq!(dense(0, 2), 0.0);
+    }
+
+    #[test]
+    fn base_marks_an_enriched_graph() {
+        let doc = |base: &str| serde_json::from_str::<serde_json::Value>(&format!(r#"{{"n":3,"edges":[[0,2]],"base":{base}}}"#)).unwrap();
+        assert_eq!(Graph::from_value(&doc("1")).unwrap().base, Some(1));
+        assert!(Graph::from_value(&doc("0")).is_err() && Graph::from_value(&doc("3")).is_err());
+        assert_eq!(Graph::from_value(&serde_json::json!({"n":2,"edges":[]})).unwrap().base, None);
     }
 
     #[test]
