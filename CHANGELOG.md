@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.271.0] - 2026-12-07
+
+### Added
+
+- sargo: two new crates, `gfs-core` (`no_std`, no allocator, no dependencies) and `gfs` (std, used by sargo). gfs is a minimal append-only journal format for nodes, edges, node attributes and embedding vectors, readable by byte range (S3). Updates and deletes are appended records (tombstones, label updates, embedding overrides); every commit appends its blocks, the directory entries of only those blocks and a 16 byte footer linking to the previous commit, so no directory or trailer is left behind. `gfs::compact` rewrites a long journal into one commit (record ids stay stable). Docs and an SVG report with binary layout diagrams: `docs/gfs/`.
+
 ## [0.270.0] - 2026-12-09
 
 ### Removed

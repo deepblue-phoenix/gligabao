@@ -1,0 +1,745 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="3824" viewBox="0 0 1200 3824"><defs><marker id="ar" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b00"/></marker><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#b00" stroke-width="2"/></pattern></defs><rect width="1200" height="3824" fill="#fff"/><text x="30" y="40" font-size="28" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">gfs: binary layout and API walkthrough</text>
+<text x="30" y="62" font-size="13" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">Append-only journal block format (gfs-core) + writer/reader/compact (gfs). All offsets are bytes, little endian.</text>
+<rect x="30.00" y="98" width="14.00" height="14" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="49" y="109" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">block header (24 B)</text>
+<rect x="177.70" y="98" width="14.00" height="14" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="196.7" y="109" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">nodes</text>
+<rect x="237.20" y="98" width="14.00" height="14" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<text x="256.2" y="109" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">edges</text>
+<rect x="296.70" y="98" width="14.00" height="14" fill="#f0a030" stroke="#222" stroke-width="1" opacity="1" />
+<text x="315.7" y="109" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">attrs</text>
+<rect x="356.20" y="98" width="14.00" height="14" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<text x="375.2" y="109" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">embeddings</text>
+<rect x="447.20" y="98" width="14.00" height="14" fill="#e05555" stroke="#222" stroke-width="1" opacity="1" />
+<text x="466.2" y="109" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">del (tombstones)</text>
+<rect x="576.00" y="98" width="14.00" height="14" fill="#27a9a0" stroke="#222" stroke-width="1" opacity="1" />
+<text x="595.0" y="109" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">setlabel</text>
+<rect x="654.40" y="98" width="14.00" height="14" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="673.4" y="109" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">dir entry (32 B)</text>
+<rect x="783.20" y="98" width="14.00" height="14" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<text x="802.2" y="109" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">footer (16 B)</text>
+<text x="30" y="142" font-size="20" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">1. File structure: commits chained by footers</text>
+<text x="30" y="162" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">A file is a sequence of commits. A commit = the blocks it appends, then the directory entries of only those blocks, then a 16 B footer.</text>
+<text x="30" y="178" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">The footer's prev_end points at the end of the previous commit, so the last 16 bytes of the file are always the entry point (one ranged GET bytes=-16).</text>
+<rect x="30.00" y="230" width="72.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="30.00" y="230" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="54.0" y="251.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="66.0" y="225" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes×3</text>
+<line x1="30.00" y1="264" x2="30.00" y2="269" stroke="#555" stroke-width="1"/>
+<text x="30" y="280" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="102.00" y="230" width="96.00" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="102.00" y="230" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="126.0" y="251.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="150.0" y="225" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">edges×2</text>
+<line x1="102.00" y1="264" x2="102.00" y2="269" stroke="#555" stroke-width="1"/>
+<text x="102.0" y="280" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">36</text>
+<rect x="198.00" y="230" width="96.00" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="198.00" y="230" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="222.0" y="251.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="246.0" y="225" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">emb×3 (dim 2)</text>
+<line x1="198.00" y1="264" x2="198.00" y2="269" stroke="#555" stroke-width="1"/>
+<text x="198.0" y="280" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">84</text>
+<rect x="294.00" y="230" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="390.0" y="225" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">3 entries</text>
+<line x1="294.00" y1="264" x2="294.00" y2="269" stroke="#555" stroke-width="1"/>
+<text x="294.0" y="280" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">132</text>
+<rect x="486.00" y="230" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<text x="502.0" y="225" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr#1</text>
+<line x1="486.00" y1="264" x2="486.00" y2="269" stroke="#555" stroke-width="1"/>
+<text x="486.0" y="280" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">228</text>
+<rect x="518.00" y="230" width="56.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="518.00" y="230" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="542.0" y="251.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="546.0" y="225" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes×1</text>
+<line x1="518.00" y1="264" x2="518.00" y2="269" stroke="#555" stroke-width="1"/>
+<text x="518.0" y="280" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">244</text>
+<rect x="574.00" y="230" width="64.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="606.0" y="225" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">1 entry</text>
+<line x1="574.00" y1="264" x2="574.00" y2="269" stroke="#555" stroke-width="1"/>
+<text x="574.0" y="280" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">272</text>
+<rect x="638.00" y="230" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<text x="654.0" y="225" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr#2</text>
+<line x1="638.00" y1="264" x2="638.00" y2="269" stroke="#555" stroke-width="1"/>
+<text x="638.0" y="280" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">304</text>
+<line x1="670.00" y1="264" x2="670.00" y2="269" stroke="#555" stroke-width="1"/>
+<text x="670.0" y="280" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">320</text>
+<path d="M 654.0 288 V 314 H 518.0 V 290" fill="none" stroke="#b00" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="586.0" y="311" font-size="9" text-anchor="middle" fill="#b00" font-weight="normal" font-family="sans-serif">prev_end=244</text>
+<text x="30" y="334" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">commit #1: bytes 0..244 (prev_end = 0: none)</text>
+<text x="538.0" y="334" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">commit #2: bytes 244..320, footer says prev_end = 244</text>
+<text x="30" y="354" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">Drawn to scale: 2 px per byte. Every byte is live: there is no rewritten directory and no stale trailer anywhere in the file.</text>
+<text x="30" y="388" font-size="20" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">2. Byte-level structures</text>
+<text x="30" y="408" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">Widths proportional to bytes (offset numbers below each field).</text>
+<text x="30" y="448" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">Block header: 24 B</text>
+<rect x="30.00" y="458" width="180.00" height="40" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="120.0" y="482.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">magic 'GFSB'</text>
+<text x="32" y="511" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="210.00" y="458" width="45.00" height="40" fill="#f7e98e" stroke="#222" stroke-width="1" opacity="1" />
+<text x="232.5" y="482.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">kind</text>
+<text x="212" y="511" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">4</text>
+<rect x="255.00" y="458" width="45.00" height="40" fill="#f7e98e" stroke="#222" stroke-width="1" opacity="1" />
+<text x="277.5" y="482.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">ver</text>
+<text x="257" y="511" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">5</text>
+<rect x="300.00" y="458" width="90.00" height="40" fill="#ddd" stroke="#222" stroke-width="1" opacity="1" />
+<text x="345.0" y="482.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">rsvd</text>
+<text x="302" y="511" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">6</text>
+<rect x="390.00" y="458" width="180.00" height="40" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="480.0" y="482.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">first u32</text>
+<text x="392" y="511" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">8</text>
+<rect x="570.00" y="458" width="180.00" height="40" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="660.0" y="482.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">count u32</text>
+<text x="572" y="511" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">12</text>
+<rect x="750.00" y="458" width="180.00" height="40" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="840.0" y="482.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">stride u32</text>
+<text x="752" y="511" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">16</text>
+<rect x="930.00" y="458" width="180.00" height="40" fill="#ddd" stroke="#222" stroke-width="1" opacity="1" />
+<text x="1020.0" y="482.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">reserved</text>
+<text x="932" y="511" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">20</text>
+<text x="1110" y="511" font-size="9" text-anchor="end" fill="#444" font-weight="normal" font-family="sans-serif">24</text>
+<text x="30" y="538" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">Directory entry: 32 B  (block offset u64 + copy of the block header)</text>
+<rect x="30.00" y="548" width="272.00" height="40" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="166.0" y="572.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">block offset u64</text>
+<text x="32" y="601" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="302.00" y="548" width="136.00" height="40" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="370.0" y="572.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">magic</text>
+<text x="304" y="601" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">8</text>
+<rect x="438.00" y="548" width="34.00" height="40" fill="#f7e98e" stroke="#222" stroke-width="1" opacity="1" />
+<text x="455.0" y="572.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">kind</text>
+<text x="440" y="601" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">12</text>
+<rect x="472.00" y="548" width="34.00" height="40" fill="#f7e98e" stroke="#222" stroke-width="1" opacity="1" />
+<text x="489.0" y="572.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">ver</text>
+<text x="474" y="601" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">13</text>
+<rect x="506.00" y="548" width="68.00" height="40" fill="#ddd" stroke="#222" stroke-width="1" opacity="1" />
+<text x="540.0" y="572.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">rsvd</text>
+<text x="508" y="601" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">14</text>
+<rect x="574.00" y="548" width="136.00" height="40" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="642.0" y="572.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">first u32</text>
+<text x="576" y="601" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">16</text>
+<rect x="710.00" y="548" width="136.00" height="40" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="778.0" y="572.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">count u32</text>
+<text x="712" y="601" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">20</text>
+<rect x="846.00" y="548" width="136.00" height="40" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="914.0" y="572.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">stride u32</text>
+<text x="848" y="601" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">24</text>
+<rect x="982.00" y="548" width="136.00" height="40" fill="#ddd" stroke="#222" stroke-width="1" opacity="1" />
+<text x="1050.0" y="572.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">reserved</text>
+<text x="984" y="601" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">28</text>
+<text x="1118" y="601" font-size="9" text-anchor="end" fill="#444" font-weight="normal" font-family="sans-serif">32</text>
+<text x="30" y="628" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">Footer: 16 B  (last 16 bytes of every commit, and of the file)</text>
+<rect x="30.00" y="638" width="180.00" height="40" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<text x="120.0" y="662.0" font-size="11" text-anchor="middle" fill="#fff" font-weight="normal" font-family="sans-serif">magic 'GFST'</text>
+<text x="32" y="691" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="210.00" y="638" width="180.00" height="40" fill="#666" stroke="#222" stroke-width="1" opacity="1" />
+<text x="300.0" y="662.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">entry_count u32</text>
+<text x="212" y="691" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">4</text>
+<rect x="390.00" y="638" width="360.00" height="40" fill="#888" stroke="#222" stroke-width="1" opacity="1" />
+<text x="570.0" y="662.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">prev_end u64 (0 = first commit)</text>
+<text x="392" y="691" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">8</text>
+<text x="750" y="691" font-size="9" text-anchor="end" fill="#444" font-weight="normal" font-family="sans-serif">16</text>
+<text x="30" y="718" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">Record layouts (payload of a block = count × stride bytes, no per-record header)</text>
+<text x="30" y="742" font-size="11" text-anchor="start" fill="#333" font-weight="normal" font-family="sans-serif">Nodes (stride 4):  id = record index</text>
+<rect x="330.00" y="730" width="120.00" height="22" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="390.0" y="745.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">label u32</text>
+<text x="332" y="765" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<text x="450" y="765" font-size="9" text-anchor="end" fill="#444" font-weight="normal" font-family="sans-serif">4</text>
+<text x="30" y="786" font-size="11" text-anchor="start" fill="#333" font-weight="normal" font-family="sans-serif">Edges (stride 12)</text>
+<rect x="330.00" y="774" width="120.00" height="22" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<text x="390.0" y="789.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">src u32</text>
+<text x="332" y="809" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="450.00" y="774" width="120.00" height="22" fill="#7cc87c" stroke="#222" stroke-width="1" opacity="1" />
+<text x="510.0" y="789.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">dst u32</text>
+<text x="452" y="809" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">4</text>
+<rect x="570.00" y="774" width="120.00" height="22" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<text x="630.0" y="789.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">label u32</text>
+<text x="572" y="809" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">8</text>
+<text x="690" y="809" font-size="9" text-anchor="end" fill="#444" font-weight="normal" font-family="sans-serif">12</text>
+<text x="30" y="830" font-size="11" text-anchor="start" fill="#333" font-weight="normal" font-family="sans-serif">Attrs (stride 16)</text>
+<rect x="330.00" y="818" width="120.00" height="22" fill="#f0a030" stroke="#222" stroke-width="1" opacity="1" />
+<text x="390.0" y="833.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">node u32</text>
+<text x="332" y="853" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="450.00" y="818" width="120.00" height="22" fill="#f5bd68" stroke="#222" stroke-width="1" opacity="1" />
+<text x="510.0" y="833.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">key u32</text>
+<text x="452" y="853" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">4</text>
+<rect x="570.00" y="818" width="240.00" height="22" fill="#f0a030" stroke="#222" stroke-width="1" opacity="1" />
+<text x="690.0" y="833.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">value u64 (raw bits)</text>
+<text x="572" y="853" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">8</text>
+<text x="810" y="853" font-size="9" text-anchor="end" fill="#444" font-weight="normal" font-family="sans-serif">16</text>
+<text x="30" y="874" font-size="11" text-anchor="start" fill="#333" font-weight="normal" font-family="sans-serif">Del (stride 8): tombstone</text>
+<rect x="330.00" y="862" width="120.00" height="22" fill="#e05555" stroke="#222" stroke-width="1" opacity="1" />
+<text x="390.0" y="877.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">kind u32</text>
+<text x="332" y="897" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="450.00" y="862" width="120.00" height="22" fill="#ee8888" stroke="#222" stroke-width="1" opacity="1" />
+<text x="510.0" y="877.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">record idx u32</text>
+<text x="452" y="897" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">4</text>
+<text x="570" y="897" font-size="9" text-anchor="end" fill="#444" font-weight="normal" font-family="sans-serif">8</text>
+<text x="30" y="918" font-size="11" text-anchor="start" fill="#333" font-weight="normal" font-family="sans-serif">SetLabel (stride 8)</text>
+<rect x="330.00" y="906" width="120.00" height="22" fill="#27a9a0" stroke="#222" stroke-width="1" opacity="1" />
+<text x="390.0" y="921.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">node u32</text>
+<text x="332" y="941" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="450.00" y="906" width="120.00" height="22" fill="#6fcac3" stroke="#222" stroke-width="1" opacity="1" />
+<text x="510.0" y="921.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">new label u32</text>
+<text x="452" y="941" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">4</text>
+<text x="570" y="941" font-size="9" text-anchor="end" fill="#444" font-weight="normal" font-family="sans-serif">8</text>
+<text x="30" y="962" font-size="11" text-anchor="start" fill="#333" font-weight="normal" font-family="sans-serif">Embeddings (dim×4 B; dim 384 = 1536 B)</text>
+<rect x="330.00" y="950" width="120.00" height="22" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<text x="390.0" y="965.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">f32[0]</text>
+<text x="332" y="985" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="450.00" y="950" width="120.00" height="22" fill="#b896e3" stroke="#222" stroke-width="1" opacity="1" />
+<text x="510.0" y="965.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">f32[1]</text>
+<text x="452" y="985" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">4</text>
+<rect x="570.00" y="950" width="120.00" height="22" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<text x="630.0" y="965.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">f32[2]</text>
+<text x="572" y="985" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">8</text>
+<rect x="690.00" y="950" width="360.00" height="22" fill="#b896e3" stroke="#222" stroke-width="1" opacity="1" />
+<text x="870.0" y="965.0" font-size="11" text-anchor="middle" fill="#111" font-weight="normal" font-family="sans-serif">… f32[383]</text>
+<text x="692" y="985" font-size="9" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">12</text>
+<text x="1050" y="985" font-size="9" text-anchor="end" fill="#444" font-weight="normal" font-family="sans-serif">24</text>
+<text x="30" y="1004" font-size="20" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">3. Realistic proportions: where the bytes go</text>
+<text x="30" y="1024" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">A typical graph commit: 10,000 nodes, 50,000 edges, 30,000 attrs, 10,000 embeddings of dim 384.</text>
+<text x="30" y="1040" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">Drawn to scale (1100 px = whole file). Metadata (4 headers + 4 entries + footer) is invisible; payload is everything.</text>
+<rect x="30.00" y="1094" width="2.67" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="30.00" y="1094" width="0.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<line x1="30.00" y1="1128" x2="30.00" y2="1133" stroke="#555" stroke-width="1"/>
+<text x="30" y="1144" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="32.67" y="1094" width="40.05" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="32.67" y="1094" width="0.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="72.72" y="1094" width="32.04" height="34" fill="#f0a030" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="72.72" y="1094" width="0.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<line x1="72.72" y1="1128" x2="72.72" y2="1133" stroke="#555" stroke-width="1"/>
+<text x="72.72102833453883" y="1144" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">640,048</text>
+<rect x="104.76" y="1094" width="1025.23" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="104.76" y="1094" width="0.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="617.3756935578608" y="1089" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">embeddings 10k × 1536 B: 15,360,000 B</text>
+<line x1="104.76" y1="1128" x2="104.76" y2="1133" stroke="#555" stroke-width="1"/>
+<text x="104.7609986262336" y="1144" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">1,120,072</text>
+<rect x="1129.99" y="1094" width="0.01" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<line x1="1129.99" y1="1128" x2="1129.99" y2="1133" stroke="#555" stroke-width="1"/>
+<text x="1129.9903884894882" y="1144" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">16,480,096</text>
+<text x="30" y="1162" font-size="12" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">total 16,480,240 B   |   nodes 0.24%   edges 3.64%   attrs 2.91%   embeddings 93.20%   metadata 240 B = 0.0015% (&lt; 0.02 px wide)</text>
+<text x="30" y="1190" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">Zoom A: the start of the file, 16 px per byte (bytes 0..64)</text>
+<rect x="30.00" y="1214" width="384.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="30.00" y="1214" width="384.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="222.0" y="1235.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="222.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes header</text>
+<line x1="30.00" y1="1248" x2="30.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="30" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="414.00" y="1214" width="64.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="446.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n0</text>
+<line x1="414.00" y1="1248" x2="414.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="414" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">24</text>
+<rect x="478.00" y="1214" width="64.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="510.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n1</text>
+<line x1="478.00" y1="1248" x2="478.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="478" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">28</text>
+<rect x="542.00" y="1214" width="64.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="574.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n2</text>
+<line x1="542.00" y1="1248" x2="542.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="542" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">32</text>
+<rect x="606.00" y="1214" width="64.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="638.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n3</text>
+<line x1="606.00" y1="1248" x2="606.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="606" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">36</text>
+<rect x="670.00" y="1214" width="64.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="702.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n4</text>
+<line x1="670.00" y1="1248" x2="670.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="670" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">40</text>
+<rect x="734.00" y="1214" width="64.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="766.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n5</text>
+<line x1="734.00" y1="1248" x2="734.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="734" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">44</text>
+<rect x="798.00" y="1214" width="64.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="830.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n6</text>
+<line x1="798.00" y1="1248" x2="798.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="798" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">48</text>
+<rect x="862.00" y="1214" width="64.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="894.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n7</text>
+<line x1="862.00" y1="1248" x2="862.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="862" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">52</text>
+<rect x="926.00" y="1214" width="64.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="958.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n8</text>
+<line x1="926.00" y1="1248" x2="926.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="926" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">56</text>
+<rect x="990.00" y="1214" width="64.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="1022.0" y="1209" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n9</text>
+<line x1="990.00" y1="1248" x2="990.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="990" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">60</text>
+<line x1="1054.00" y1="1248" x2="1054.00" y2="1253" stroke="#555" stroke-width="1"/>
+<text x="1054" y="1264" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">64</text>
+<text x="30" y="1280" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">A 24 B header, then 4 B per node. 1,000 nodes need 24 B of header for 4,000 B of data = 0.6%; edges 0.004%; embeddings 0.0002%.</text>
+<text x="30" y="1310" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">Zoom B: block boundary nodes → edges, 18 px per byte</text>
+<rect x="30.00" y="1334" width="72.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="66.0" y="1329" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n9998</text>
+<line x1="30.00" y1="1368" x2="30.00" y2="1373" stroke="#555" stroke-width="1"/>
+<text x="30" y="1384" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">40,016</text>
+<rect x="102.00" y="1334" width="72.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="138.0" y="1329" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">n9999</text>
+<line x1="102.00" y1="1368" x2="102.00" y2="1373" stroke="#555" stroke-width="1"/>
+<text x="102" y="1384" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">40,020</text>
+<rect x="174.00" y="1334" width="432.00" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="174.00" y="1334" width="432.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="390.0" y="1355.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="390.0" y="1329" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">edges header</text>
+<line x1="174.00" y1="1368" x2="174.00" y2="1373" stroke="#555" stroke-width="1"/>
+<text x="174" y="1384" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">40,024</text>
+<rect x="606.00" y="1334" width="216.00" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<text x="714.0" y="1329" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">e0 (12 B)</text>
+<line x1="606.00" y1="1368" x2="606.00" y2="1373" stroke="#555" stroke-width="1"/>
+<text x="606" y="1384" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">40,048</text>
+<rect x="822.00" y="1334" width="216.00" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<text x="930.0" y="1329" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">e1 (12 B)</text>
+<line x1="822.00" y1="1368" x2="822.00" y2="1373" stroke="#555" stroke-width="1"/>
+<text x="822" y="1384" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">40,060</text>
+<line x1="1038.00" y1="1368" x2="1038.00" y2="1373" stroke="#555" stroke-width="1"/>
+<text x="1038" y="1384" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">40,072</text>
+<text x="30" y="1400" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">Blocks are packed back to back: the next header starts exactly where the previous payload ends (no padding, no alignment).</text>
+<text x="30" y="1430" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">Zoom C: end of the commit, 6 px per byte: last embedding | 4 directory entries (128 B) | footer (16 B)</text>
+<rect x="30.00" y="1454" width="144.00" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<text x="102.0" y="1449" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">…last 24 B of last vector</text>
+<line x1="30.00" y1="1488" x2="30.00" y2="1493" stroke="#555" stroke-width="1"/>
+<text x="30" y="1504" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">16,480,072</text>
+<rect x="174.00" y="1454" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="270.0" y="1449" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes</text>
+<line x1="174.00" y1="1488" x2="174.00" y2="1493" stroke="#555" stroke-width="1"/>
+<text x="174" y="1504" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">16,480,096</text>
+<rect x="366.00" y="1454" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="462.0" y="1449" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">edges</text>
+<line x1="366.00" y1="1488" x2="366.00" y2="1493" stroke="#555" stroke-width="1"/>
+<text x="366" y="1504" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">16,480,128</text>
+<rect x="558.00" y="1454" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="654.0" y="1449" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">attrs</text>
+<line x1="558.00" y1="1488" x2="558.00" y2="1493" stroke="#555" stroke-width="1"/>
+<text x="558" y="1504" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">16,480,160</text>
+<rect x="750.00" y="1454" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="846.0" y="1449" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">emb</text>
+<line x1="750.00" y1="1488" x2="750.00" y2="1493" stroke="#555" stroke-width="1"/>
+<text x="750" y="1504" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">16,480,192</text>
+<rect x="942.00" y="1454" width="96.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<text x="990.0" y="1449" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">footer</text>
+<line x1="942.00" y1="1488" x2="942.00" y2="1493" stroke="#555" stroke-width="1"/>
+<text x="942" y="1504" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">16,480,224</text>
+<line x1="1038.00" y1="1488" x2="1038.00" y2="1493" stroke="#555" stroke-width="1"/>
+<text x="1038" y="1504" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">16,480,240</text>
+<text x="30" y="1530" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">each entry = offset + header copy of a block; 144 B for the whole directory of a 4-block commit, against 16,480,240 B of payload.</text>
+<text x="30" y="1570" font-size="20" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">4. Overhead vs commit size</text>
+<text x="30" y="1590" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">Each block adds 24 B header + 32 B entry, each commit 16 B footer (72 B fixed for a one-block commit). Small commits are expensive; batch them.</text>
+<text x="30" y="1634" font-size="12" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1 delete (8 B record)</text>
+<rect x="260.00" y="1620" width="700.00" height="18" fill="#eee" stroke="#bbb" stroke-width="1" opacity="1" />
+<rect x="260.00" y="1620" width="630.00" height="18" fill="#e05555" stroke="#a33" stroke-width="1" opacity="1" />
+<text x="970" y="1634" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">80 B in file, metadata 90.000%</text>
+<text x="30" y="1660" font-size="12" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1 node (4 B)</text>
+<rect x="260.00" y="1646" width="700.00" height="18" fill="#eee" stroke="#bbb" stroke-width="1" opacity="1" />
+<rect x="260.00" y="1646" width="663.16" height="18" fill="#e05555" stroke="#a33" stroke-width="1" opacity="1" />
+<text x="970" y="1660" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">76 B in file, metadata 94.737%</text>
+<text x="30" y="1686" font-size="12" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">10 nodes</text>
+<rect x="260.00" y="1672" width="700.00" height="18" fill="#eee" stroke="#bbb" stroke-width="1" opacity="1" />
+<rect x="260.00" y="1672" width="450.00" height="18" fill="#e05555" stroke="#a33" stroke-width="1" opacity="1" />
+<text x="970" y="1686" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">112 B in file, metadata 64.286%</text>
+<text x="30" y="1712" font-size="12" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">100 nodes</text>
+<rect x="260.00" y="1698" width="700.00" height="18" fill="#eee" stroke="#bbb" stroke-width="1" opacity="1" />
+<rect x="260.00" y="1698" width="106.78" height="18" fill="#e05555" stroke="#a33" stroke-width="1" opacity="1" />
+<text x="970" y="1712" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">472 B in file, metadata 15.254%</text>
+<text x="30" y="1738" font-size="12" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1,000 nodes</text>
+<rect x="260.00" y="1724" width="700.00" height="18" fill="#eee" stroke="#bbb" stroke-width="1" opacity="1" />
+<rect x="260.00" y="1724" width="12.38" height="18" fill="#e05555" stroke="#a33" stroke-width="1" opacity="1" />
+<text x="970" y="1738" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">4,072 B in file, metadata 1.768%</text>
+<text x="30" y="1764" font-size="12" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1 embedding, dim 384</text>
+<rect x="260.00" y="1750" width="700.00" height="18" fill="#eee" stroke="#bbb" stroke-width="1" opacity="1" />
+<rect x="260.00" y="1750" width="31.34" height="18" fill="#e05555" stroke="#a33" stroke-width="1" opacity="1" />
+<text x="970" y="1764" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1,608 B in file, metadata 4.478%</text>
+<text x="30" y="1790" font-size="12" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">10,000 nodes</text>
+<rect x="260.00" y="1776" width="700.00" height="18" fill="#eee" stroke="#bbb" stroke-width="1" opacity="1" />
+<rect x="260.00" y="1776" width="1.26" height="18" fill="#e05555" stroke="#a33" stroke-width="1" opacity="1" />
+<text x="970" y="1790" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">40,072 B in file, metadata 0.180%</text>
+<text x="30" y="1816" font-size="12" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1,000 embeddings, dim 384</text>
+<rect x="260.00" y="1802" width="700.00" height="18" fill="#eee" stroke="#bbb" stroke-width="1" opacity="1" />
+<rect x="260.00" y="1802" width="0.80" height="18" fill="#e05555" stroke="#a33" stroke-width="1" opacity="1" />
+<text x="970" y="1816" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1,536,072 B in file, metadata 0.005%</text>
+<text x="30" y="1868" font-size="20" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">5. API walkthrough on one concrete file (all to scale: 2 px per byte)</text>
+<text x="30" y="1888" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">Faded bytes were already there and are never modified. Each state is the whole file after the named calls. Offsets under every segment are absolute byte offsets.</text>
+<text x="30" y="1904" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">H = 24 B block header (yellow). Red arrows = footer.prev_end links.</text>
+<text x="30" y="1934" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">5a. Writer::new() → add_nodes([10,11,12]) → add_edges([(0,1,7),(1,2,8)]) → add_embeddings(0, dim 2, 3 vectors) → commit()</text>
+<text x="30" y="1950" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.add_nodes(&amp;[10,11,12]);   // block 0..36   : 24 B header + 3×4 B</text>
+<text x="30" y="1964" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.add_edges(&amp;[(0,1,7),(1,2,8)]);   // block 36..84 : 24 B header + 2×12 B</text>
+<text x="30" y="1978" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.add_embeddings(0, 2, &amp;[1.,2., 3.,4., 5.,6.]);   // block 84..132: 24 B header + 3×8 B</text>
+<text x="30" y="1992" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.commit();   // 3 entries (96 B) + footer (16 B): 132..244</text>
+<rect x="30.00" y="2028" width="72.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="30.00" y="2028" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="54.0" y="2049.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="66.0" y="2023" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes×3</text>
+<line x1="30.00" y1="2062" x2="30.00" y2="2067" stroke="#555" stroke-width="1"/>
+<text x="30" y="2078" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="102.00" y="2028" width="96.00" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="102.00" y="2028" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="126.0" y="2049.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="150.0" y="2023" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">edges×2</text>
+<line x1="102.00" y1="2062" x2="102.00" y2="2067" stroke="#555" stroke-width="1"/>
+<text x="102.0" y="2078" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">36</text>
+<rect x="198.00" y="2028" width="96.00" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="198.00" y="2028" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="222.0" y="2049.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="246.0" y="2023" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">emb×3</text>
+<line x1="198.00" y1="2062" x2="198.00" y2="2067" stroke="#555" stroke-width="1"/>
+<text x="198.0" y="2078" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">84</text>
+<rect x="294.00" y="2028" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="390.0" y="2023" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">3 entries</text>
+<line x1="294.00" y1="2062" x2="294.00" y2="2067" stroke="#555" stroke-width="1"/>
+<text x="294.0" y="2078" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">132</text>
+<rect x="486.00" y="2028" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<text x="502.0" y="2023" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr</text>
+<line x1="486.00" y1="2062" x2="486.00" y2="2067" stroke="#555" stroke-width="1"/>
+<text x="486.0" y="2078" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">228</text>
+<line x1="518.00" y1="2062" x2="518.00" y2="2067" stroke="#555" stroke-width="1"/>
+<text x="518.0" y="2078" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">244</text>
+<text x="30" y="2102" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">Blocks are written at once into the buffer; their 32 B directory entries are kept in memory (pending) until commit() flushes them with the footer. Total: 244 B, of which 72 B headers + 96 B entries + 16 B footer.</text>
+<text x="30" y="2124" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">5b. add_nodes([13]) → commit()   (append only: the first 244 bytes are untouched)</text>
+<text x="30" y="2140" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.add_nodes(&amp;[13]);   // returns first id 3; block 244..272</text>
+<text x="30" y="2154" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.commit();   // 1 entry (32 B) + footer (16 B, prev_end = 244): 272..320</text>
+<rect x="30.00" y="2190" width="72.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="30.00" y="2190" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="54.0" y="2211.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="66.0" y="2185" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes×3</text>
+<line x1="30.00" y1="2224" x2="30.00" y2="2229" stroke="#555" stroke-width="1"/>
+<text x="30" y="2240" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="102.00" y="2190" width="96.00" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="102.00" y="2190" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="126.0" y="2211.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="150.0" y="2185" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">edges×2</text>
+<line x1="102.00" y1="2224" x2="102.00" y2="2229" stroke="#555" stroke-width="1"/>
+<text x="102.0" y="2240" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">36</text>
+<rect x="198.00" y="2190" width="96.00" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="198.00" y="2190" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="222.0" y="2211.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="246.0" y="2185" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">emb×3</text>
+<line x1="198.00" y1="2224" x2="198.00" y2="2229" stroke="#555" stroke-width="1"/>
+<text x="198.0" y="2240" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">84</text>
+<rect x="294.00" y="2190" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="390.0" y="2185" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">3 entries</text>
+<line x1="294.00" y1="2224" x2="294.00" y2="2229" stroke="#555" stroke-width="1"/>
+<text x="294.0" y="2240" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">132</text>
+<rect x="486.00" y="2190" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="502.0" y="2185" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr</text>
+<line x1="486.00" y1="2224" x2="486.00" y2="2229" stroke="#555" stroke-width="1"/>
+<text x="486.0" y="2240" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">228</text>
+<rect x="518.00" y="2190" width="56.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="518.00" y="2190" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="542.0" y="2211.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="546.0" y="2185" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes×1</text>
+<line x1="518.00" y1="2224" x2="518.00" y2="2229" stroke="#555" stroke-width="1"/>
+<text x="518.0" y="2240" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">244</text>
+<rect x="574.00" y="2190" width="64.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="606.0" y="2185" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">1 entry</text>
+<line x1="574.00" y1="2224" x2="574.00" y2="2229" stroke="#555" stroke-width="1"/>
+<text x="574.0" y="2240" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">272</text>
+<rect x="638.00" y="2190" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<text x="654.0" y="2185" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr</text>
+<line x1="638.00" y1="2224" x2="638.00" y2="2229" stroke="#555" stroke-width="1"/>
+<text x="638.0" y="2240" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">304</text>
+<line x1="670.00" y1="2224" x2="670.00" y2="2229" stroke="#555" stroke-width="1"/>
+<text x="670.0" y="2240" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">320</text>
+<path d="M 654.0 2246 V 2266 H 518.0 V 2248" fill="none" stroke="#b00" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="586.0" y="2263" font-size="9" text-anchor="middle" fill="#b00" font-weight="normal" font-family="sans-serif">prev_end = 244</text>
+<text x="30" y="2284" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">Cost of the second commit: 28 B block + 32 B entry + 16 B footer = 76 B for one node; nothing from commit #1 was rewritten.</text>
+<text x="30" y="2306" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">5c. Journal: set_labels, add_embeddings (override), delete → commit()</text>
+<text x="30" y="2322" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.set_labels(&amp;[(1, 77)]);   // 320..352: node 1 now has label 77</text>
+<text x="30" y="2336" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.add_embeddings(1, 2, &amp;[9., 9.5]);   // 352..384: first=1 ≤ next id ⇒ overrides the vector of node 1</text>
+<text x="30" y="2350" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.delete(&amp;[(Kind::Edges,0), (Kind::Nodes,2)]);   // 384..424: tombstones</text>
+<text x="30" y="2364" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.commit();   // 3 entries (96 B) + footer: 424..536</text>
+<rect x="30.00" y="2400" width="72.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="30.00" y="2400" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="54.0" y="2421.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="66.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes×3</text>
+<line x1="30.00" y1="2434" x2="30.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="30" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="102.00" y="2400" width="96.00" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="102.00" y="2400" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="126.0" y="2421.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="150.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">edges×2</text>
+<line x1="102.00" y1="2434" x2="102.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="102.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">36</text>
+<rect x="198.00" y="2400" width="96.00" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="198.00" y="2400" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="222.0" y="2421.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="246.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">emb×3</text>
+<line x1="198.00" y1="2434" x2="198.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="198.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">84</text>
+<rect x="294.00" y="2400" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="390.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">3 entries</text>
+<line x1="294.00" y1="2434" x2="294.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="294.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">132</text>
+<rect x="486.00" y="2400" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="502.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr</text>
+<line x1="486.00" y1="2434" x2="486.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="486.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">228</text>
+<rect x="518.00" y="2400" width="56.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="518.00" y="2400" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="542.0" y="2421.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="546.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes×1</text>
+<line x1="518.00" y1="2434" x2="518.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="518.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">244</text>
+<rect x="574.00" y="2400" width="64.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="606.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">1 entry</text>
+<line x1="574.00" y1="2434" x2="574.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="574.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">272</text>
+<rect x="638.00" y="2400" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="654.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr</text>
+<line x1="638.00" y1="2434" x2="638.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="638.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">304</text>
+<rect x="670.00" y="2400" width="64.00" height="34" fill="#27a9a0" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="670.00" y="2400" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="694.0" y="2421.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="702.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">setl×1</text>
+<line x1="670.00" y1="2434" x2="670.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="670.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">320</text>
+<rect x="734.00" y="2400" width="64.00" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="734.00" y="2400" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="758.0" y="2421.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="766.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">emb×1 ovr</text>
+<line x1="734.00" y1="2434" x2="734.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="734.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">352</text>
+<rect x="798.00" y="2400" width="80.00" height="34" fill="#e05555" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="798.00" y="2400" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="822.0" y="2421.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="838.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">del×2</text>
+<line x1="798.00" y1="2434" x2="798.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="798.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">384</text>
+<rect x="878.00" y="2400" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="974.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">3 entries</text>
+<line x1="878.00" y1="2434" x2="878.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="878.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">424</text>
+<rect x="1070.00" y="2400" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<text x="1086.0" y="2395" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr</text>
+<line x1="1070.00" y1="2434" x2="1070.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="1070.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">520</text>
+<line x1="1102.00" y1="2434" x2="1102.00" y2="2439" stroke="#555" stroke-width="1"/>
+<text x="1102.0" y="2450" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">536</text>
+<path d="M 1086.0 2456 V 2476 H 670.0 V 2458" fill="none" stroke="#b00" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="878.0" y="2473" font-size="9" text-anchor="middle" fill="#b00" font-weight="normal" font-family="sans-serif">prev_end = 320</text>
+<path d="M 654.0 2456 V 2502 H 518.0 V 2458" fill="none" stroke="#b00" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="586.0" y="2499" font-size="9" text-anchor="middle" fill="#b00" font-weight="normal" font-family="sans-serif">prev_end = 244</text>
+<text x="30" y="2520" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">Old records are NOT edited: reading node 1 now finds SetLabel(77) (newer than the 3rd record of block 0), edge 0 and node 2 are Deleted, vector 1 comes from the newest embeddings block.</text>
+<text x="30" y="2542" font-size="13" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">5d. What is on disk between add_*() and commit()</text>
+<text x="30" y="2558" font-size="11" text-anchor="start" fill="#0a4a8a" font-weight="normal" font-family="monospace">w.set_labels(...)  without commit(): the block bytes are appended, but the file does not end with a valid footer.</text>
+<rect x="30.00" y="2586" width="72.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="30.00" y="2586" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="54.0" y="2607.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="66.0" y="2581" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes×3</text>
+<line x1="30.00" y1="2620" x2="30.00" y2="2625" stroke="#555" stroke-width="1"/>
+<text x="30" y="2636" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="102.00" y="2586" width="96.00" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="102.00" y="2586" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="126.0" y="2607.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="150.0" y="2581" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">edges×2</text>
+<line x1="102.00" y1="2620" x2="102.00" y2="2625" stroke="#555" stroke-width="1"/>
+<text x="102.0" y="2636" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">36</text>
+<rect x="198.00" y="2586" width="96.00" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="198.00" y="2586" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="222.0" y="2607.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="246.0" y="2581" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">emb×3</text>
+<line x1="198.00" y1="2620" x2="198.00" y2="2625" stroke="#555" stroke-width="1"/>
+<text x="198.0" y="2636" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">84</text>
+<rect x="294.00" y="2586" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="390.0" y="2581" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">3 entries</text>
+<line x1="294.00" y1="2620" x2="294.00" y2="2625" stroke="#555" stroke-width="1"/>
+<text x="294.0" y="2636" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">132</text>
+<rect x="486.00" y="2586" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="502.0" y="2581" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr</text>
+<line x1="486.00" y1="2620" x2="486.00" y2="2625" stroke="#555" stroke-width="1"/>
+<text x="486.0" y="2636" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">228</text>
+<rect x="518.00" y="2586" width="56.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="0.38" />
+<rect x="518.00" y="2586" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="542.0" y="2607.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="546.0" y="2581" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes×1</text>
+<line x1="518.00" y1="2620" x2="518.00" y2="2625" stroke="#555" stroke-width="1"/>
+<text x="518.0" y="2636" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">244</text>
+<rect x="574.00" y="2586" width="64.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="606.0" y="2581" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">1 entry</text>
+<line x1="574.00" y1="2620" x2="574.00" y2="2625" stroke="#555" stroke-width="1"/>
+<text x="574.0" y="2636" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">272</text>
+<rect x="638.00" y="2586" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="0.38" />
+<text x="654.0" y="2581" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr</text>
+<line x1="638.00" y1="2620" x2="638.00" y2="2625" stroke="#555" stroke-width="1"/>
+<text x="638.0" y="2636" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">304</text>
+<rect x="670.00" y="2586" width="64.00" height="34" fill="#27a9a0" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="670.00" y="2586" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="694.0" y="2607.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="702.0" y="2581" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">setl×1</text>
+<line x1="670.00" y1="2620" x2="670.00" y2="2625" stroke="#555" stroke-width="1"/>
+<text x="670.0" y="2636" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">320</text>
+<line x1="734.00" y1="2620" x2="734.00" y2="2625" stroke="#555" stroke-width="1"/>
+<text x="734.0" y="2636" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">352</text>
+<rect x="734.00" y="2586" width="30.00" height="34" fill="#fff" stroke="#b00" stroke-width="1.5" opacity="1" stroke-dasharray="4 3"/>
+<text x="749.0" y="2607" font-size="14" text-anchor="middle" fill="#b00" font-weight="bold" font-family="sans-serif">?</text>
+<text x="30" y="2654" font-size="11" text-anchor="start" fill="#b00" font-weight="normal" font-family="sans-serif">no footer at the end ⇒ Reader::open() on this file fails (BadMagic). The committed prefix 0..320 is still a valid image.</text>
+<text x="30" y="2690" font-size="20" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">6. Reader: how a lookup walks the chain (file of 5c)</text>
+<text x="30" y="2710" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">Reader::open: 1 ranged read of the last 16 B (520..536). walk() goes newest to oldest: per commit 1 footer read + 1 read per visited 32 B entry, stops at the first hit.</text>
+<text x="30" y="2726" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">node_label(1) makes three passes: tombstone check, SetLabel override, then the node record itself.</text>
+<text x="326" y="2766" font-size="10" text-anchor="start" fill="#666" font-weight="normal" font-family="sans-serif">newest  ←  prev_end links  ←  oldest</text>
+<text x="30" y="2790" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">pass 1: is_deleted(Nodes,1)</text>
+<rect x="330.00" y="2776" width="270.00" height="44" fill="#dfe9f7" stroke="#335" stroke-width="1.2" opacity="1" />
+<text x="338" y="2792" font-size="11" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">commit #3  (320..536)</text>
+<text x="338" y="2810" font-size="10" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">entries: setlabel, emb, del</text>
+<rect x="620.00" y="2776" width="270.00" height="44" fill="#dfe9f7" stroke="#335" stroke-width="1.2" opacity="1" />
+<text x="628" y="2792" font-size="11" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">commit #2  (244..320)</text>
+<text x="628" y="2810" font-size="10" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">entries: nodes×1</text>
+<rect x="910.00" y="2776" width="270.00" height="44" fill="#dfe9f7" stroke="#335" stroke-width="1.2" opacity="1" />
+<text x="918" y="2792" font-size="11" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">commit #1  (0..244)</text>
+<text x="918" y="2810" font-size="10" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">entries: nodes, edges, emb</text>
+
+
+<text x="30" y="2808" font-size="10" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">scans ALL Del blocks (no index): 3 commits</text>
+<text x="30" y="2852" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">pass 2: label_override(1)</text>
+<rect x="330.00" y="2838" width="270.00" height="44" fill="#dfe9f7" stroke="#335" stroke-width="1.2" opacity="1" />
+<text x="338" y="2854" font-size="11" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">commit #3  (320..536)</text>
+<text x="338" y="2872" font-size="10" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">entries: setlabel, emb, del</text>
+<rect x="330.00" y="2838" width="270.00" height="44" fill="none" stroke="#b00" stroke-width="2.5" opacity="1" />
+<text x="592" y="2854" font-size="11" text-anchor="end" fill="#b00" font-weight="bold" font-family="sans-serif">stop</text>
+<rect x="620.00" y="2838" width="270.00" height="44" fill="#f4f4f4" stroke="#bbb" stroke-width="1.2" opacity="1" />
+<text x="628" y="2854" font-size="11" text-anchor="start" fill="#999" font-weight="bold" font-family="sans-serif">commit #2  (244..320)</text>
+<text x="628" y="2872" font-size="10" text-anchor="start" fill="#aaa" font-weight="normal" font-family="sans-serif">entries: nodes×1</text>
+<rect x="910.00" y="2838" width="270.00" height="44" fill="#f4f4f4" stroke="#bbb" stroke-width="1.2" opacity="1" />
+<text x="918" y="2854" font-size="11" text-anchor="start" fill="#999" font-weight="bold" font-family="sans-serif">commit #1  (0..244)</text>
+<text x="918" y="2872" font-size="10" text-anchor="start" fill="#aaa" font-weight="normal" font-family="sans-serif">entries: nodes, edges, emb</text>
+
+
+<text x="30" y="2870" font-size="10" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">newest SetLabel hit in commit #3 ⇒ 77</text>
+<text x="30" y="2914" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">pass 3: locate(Nodes,1)</text>
+<rect x="330.00" y="2900" width="270.00" height="44" fill="#dfe9f7" stroke="#335" stroke-width="1.2" opacity="1" />
+<text x="338" y="2916" font-size="11" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">commit #3  (320..536)</text>
+<text x="338" y="2934" font-size="10" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">entries: setlabel, emb, del</text>
+<rect x="620.00" y="2900" width="270.00" height="44" fill="#dfe9f7" stroke="#335" stroke-width="1.2" opacity="1" />
+<text x="628" y="2916" font-size="11" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">commit #2  (244..320)</text>
+<text x="628" y="2934" font-size="10" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">entries: nodes×1</text>
+<rect x="910.00" y="2900" width="270.00" height="44" fill="#dfe9f7" stroke="#335" stroke-width="1.2" opacity="1" />
+<text x="918" y="2916" font-size="11" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">commit #1  (0..244)</text>
+<text x="918" y="2934" font-size="10" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">entries: nodes, edges, emb</text>
+<rect x="910.00" y="2900" width="270.00" height="44" fill="none" stroke="#b00" stroke-width="2.5" opacity="1" />
+<text x="1172" y="2916" font-size="11" text-anchor="end" fill="#b00" font-weight="bold" font-family="sans-serif">stop</text>
+
+
+<text x="30" y="2932" font-size="10" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">node 1 first lives in commit #1's block (first=0,count=3)</text>
+<text x="30" y="2962" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">Cost grows with the number of commits and tombstones; compaction (section 8) collapses the chain to one commit.</text>
+<text x="30" y="2998" font-size="20" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">7. Reading from S3 with byte ranges</text>
+<text x="30" y="3018" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">Same file. The numbers are the actual ranged GETs to open and read edge #1 (is_deleted pass omitted for clarity).</text>
+<rect x="30.00" y="3048" width="26.00" height="26" fill="#4f8fd8" stroke="#224" stroke-width="1" opacity="1" />
+<text x="43" y="3066" font-size="14" text-anchor="middle" fill="#fff" font-weight="bold" font-family="sans-serif">1</text>
+<text x="70" y="3060" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="monospace">GET bytes=-16   (520..536)</text>
+<text x="70" y="3074" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">footer of the last commit: entry_count 3, prev_end 320</text>
+<rect x="30.00" y="3088" width="26.00" height="26" fill="#4f8fd8" stroke="#224" stroke-width="1" opacity="1" />
+<text x="43" y="3106" font-size="14" text-anchor="middle" fill="#fff" font-weight="bold" font-family="sans-serif">2</text>
+<text x="70" y="3100" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="monospace">GET 488..520, 456..488, 424..456</text>
+<text x="70" y="3114" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">its 3 entries, newest first (32 B each): del, emb, setlabel: none is an Edges block</text>
+<rect x="30.00" y="3128" width="26.00" height="26" fill="#4f8fd8" stroke="#224" stroke-width="1" opacity="1" />
+<text x="43" y="3146" font-size="14" text-anchor="middle" fill="#fff" font-weight="bold" font-family="sans-serif">3</text>
+<text x="70" y="3140" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="monospace">GET 304..320, then 272..304</text>
+<text x="70" y="3154" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">footer of commit #2 (prev_end 244) and its entry: a Nodes block, no hit</text>
+<rect x="30.00" y="3168" width="26.00" height="26" fill="#4f8fd8" stroke="#224" stroke-width="1" opacity="1" />
+<text x="43" y="3186" font-size="14" text-anchor="middle" fill="#fff" font-weight="bold" font-family="sans-serif">4</text>
+<text x="70" y="3180" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="monospace">GET 228..244, then 196..228, 164..196</text>
+<text x="70" y="3194" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">footer of commit #1 and its entries newest first: emb, then edges (first 0, count 2) = hit</text>
+<rect x="30.00" y="3208" width="26.00" height="26" fill="#4f8fd8" stroke="#224" stroke-width="1" opacity="1" />
+<text x="43" y="3226" font-size="14" text-anchor="middle" fill="#fff" font-weight="bold" font-family="sans-serif">5</text>
+<text x="70" y="3220" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="monospace">GET 72..84</text>
+<text x="70" y="3234" font-size="11" text-anchor="start" fill="#444" font-weight="normal" font-family="sans-serif">the 12-byte record: block @36 + 24 header + 1×12</text>
+<text x="30" y="3278" font-size="20" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">8. gfs::compact(image) → fresh image</text>
+<text x="30" y="3298" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">Rewrites the journal into ONE commit with one block per kind (embeddings: one per run of equal dim): label updates and embedding overrides folded in, tombstones merged.</text>
+<text x="30" y="3314" font-size="12" text-anchor="start" fill="#555" font-weight="normal" font-family="sans-serif">Record indexes are preserved (edges refer to node ids), so deleted records keep their slot and stay tombstoned. 536 B → 320 B here.</text>
+<text x="30" y="3348" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">before: 536 B, 3 commits</text>
+<rect x="30.00" y="3374" width="72.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="30.00" y="3374" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="54.0" y="3395.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<rect x="102.00" y="3374" width="96.00" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="102.00" y="3374" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="126.0" y="3395.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<rect x="198.00" y="3374" width="96.00" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="198.00" y="3374" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="222.0" y="3395.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<rect x="294.00" y="3374" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="486.00" y="3374" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="518.00" y="3374" width="56.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="518.00" y="3374" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="542.0" y="3395.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<rect x="574.00" y="3374" width="64.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="638.00" y="3374" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="670.00" y="3374" width="64.00" height="34" fill="#27a9a0" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="670.00" y="3374" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="694.0" y="3395.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<rect x="734.00" y="3374" width="64.00" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="734.00" y="3374" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="758.0" y="3395.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<rect x="798.00" y="3374" width="80.00" height="34" fill="#e05555" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="798.00" y="3374" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="822.0" y="3395.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<rect x="878.00" y="3374" width="192.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="1070.00" y="3374" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<text x="30" y="3438" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">after: 320 B, 1 commit</text>
+<rect x="30.00" y="3464" width="80.00" height="34" fill="#4f8fd8" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="30.00" y="3464" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="54.0" y="3485.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="70.0" y="3459" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">nodes×4</text>
+<line x1="30.00" y1="3498" x2="30.00" y2="3503" stroke="#555" stroke-width="1"/>
+<text x="30" y="3514" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">0</text>
+<rect x="110.00" y="3464" width="96.00" height="34" fill="#5cb85c" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="110.00" y="3464" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="134.0" y="3485.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="158.0" y="3459" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">edges×2</text>
+<line x1="110.00" y1="3498" x2="110.00" y2="3503" stroke="#555" stroke-width="1"/>
+<text x="110.0" y="3514" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">40</text>
+<rect x="206.00" y="3464" width="96.00" height="34" fill="#9b6bd3" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="206.00" y="3464" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="230.0" y="3485.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="254.0" y="3459" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">emb×3</text>
+<line x1="206.00" y1="3498" x2="206.00" y2="3503" stroke="#555" stroke-width="1"/>
+<text x="206.0" y="3514" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">88</text>
+<rect x="302.00" y="3464" width="80.00" height="34" fill="#e05555" stroke="#222" stroke-width="1" opacity="1" />
+<rect x="302.00" y="3464" width="48.00" height="34" fill="#f2d85a" stroke="#222" stroke-width="1" opacity="1" />
+<text x="326.0" y="3485.0" font-size="11" text-anchor="middle" fill="#222" font-weight="bold" font-family="sans-serif">H</text>
+<text x="342.0" y="3459" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">del×2</text>
+<line x1="302.00" y1="3498" x2="302.00" y2="3503" stroke="#555" stroke-width="1"/>
+<text x="302.0" y="3514" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">136</text>
+<rect x="382.00" y="3464" width="256.00" height="34" fill="#a8a8a8" stroke="#222" stroke-width="1" opacity="1" />
+<text x="510.0" y="3459" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">4 entries</text>
+<line x1="382.00" y1="3498" x2="382.00" y2="3503" stroke="#555" stroke-width="1"/>
+<text x="382.0" y="3514" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">176</text>
+<rect x="638.00" y="3464" width="32.00" height="34" fill="#333333" stroke="#222" stroke-width="1" opacity="1" />
+<text x="654.0" y="3459" font-size="10" text-anchor="middle" fill="#333" font-weight="normal" font-family="sans-serif">ftr</text>
+<line x1="638.00" y1="3498" x2="638.00" y2="3503" stroke="#555" stroke-width="1"/>
+<text x="638.0" y="3514" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">304</text>
+<line x1="670.00" y1="3498" x2="670.00" y2="3503" stroke="#555" stroke-width="1"/>
+<text x="670.0" y="3514" font-size="9" text-anchor="middle" fill="#444" font-weight="normal" font-family="sans-serif">320</text>
+<text x="30" y="3544" font-size="20" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">9. API → bytes cheat sheet</text>
+<rect x="30.00" y="3578" width="1140.00" height="24" fill="#ddd" stroke="#999" stroke-width="1" opacity="1" />
+<text x="38" y="3594" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">API</text>
+<text x="480" y="3594" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">bytes appended / written</text>
+<text x="780" y="3594" font-size="12" text-anchor="start" fill="#222" font-weight="bold" font-family="sans-serif">effect</text>
+<rect x="30.00" y="3602" width="1140.00" height="24" fill="#f6f6f6" stroke="#ddd" stroke-width="1" opacity="1" />
+<text x="38" y="3618" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="monospace">Writer::add_nodes / add_edges / add_attrs</text>
+<text x="480" y="3618" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1 block: 24 + n×stride B (4 / 12 / 16)</text>
+<text x="780" y="3618" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">pending entry, invisible until commit</text>
+<rect x="30.00" y="3626" width="1140.00" height="24" fill="#fff" stroke="#ddd" stroke-width="1" opacity="1" />
+<text x="38" y="3642" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="monospace">Writer::add_embeddings(first, dim, data)</text>
+<text x="480" y="3642" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1 block: 24 + n×dim×4 B</text>
+<text x="780" y="3642" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">first &lt; next id ⇒ overrides older vectors</text>
+<rect x="30.00" y="3650" width="1140.00" height="24" fill="#f6f6f6" stroke="#ddd" stroke-width="1" opacity="1" />
+<text x="38" y="3666" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="monospace">Writer::delete(&amp;[(kind, idx)])</text>
+<text x="480" y="3666" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1 Del block: 24 + n×8 B</text>
+<text x="780" y="3666" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">tombstones; reads return Deleted</text>
+<rect x="30.00" y="3674" width="1140.00" height="24" fill="#fff" stroke="#ddd" stroke-width="1" opacity="1" />
+<text x="38" y="3690" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="monospace">Writer::set_labels(&amp;[(node, label)])</text>
+<text x="480" y="3690" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1 SetLabel block: 24 + n×8 B</text>
+<text x="780" y="3690" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">latest wins</text>
+<rect x="30.00" y="3698" width="1140.00" height="24" fill="#f6f6f6" stroke="#ddd" stroke-width="1" opacity="1" />
+<text x="38" y="3714" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="monospace">Writer::commit()</text>
+<text x="480" y="3714" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">n×32 B entries + 16 B footer</text>
+<text x="780" y="3714" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">no-op if nothing pending; makes the blocks visible</text>
+<rect x="30.00" y="3722" width="1140.00" height="24" fill="#fff" stroke="#ddd" stroke-width="1" opacity="1" />
+<text x="38" y="3738" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="monospace">Writer::resume(image)</text>
+<text x="480" y="3738" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">writes nothing</text>
+<text x="780" y="3738" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">reads the chain to learn the next record indexes</text>
+<rect x="30.00" y="3746" width="1140.00" height="24" fill="#f6f6f6" stroke="#ddd" stroke-width="1" opacity="1" />
+<text x="38" y="3762" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="monospace">Reader::open / node_label / edge / attr / embedding_bytes</text>
+<text x="480" y="3762" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">reads only</text>
+<text x="780" y="3762" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">1 footer read + chain walk + 1 record read (+ tombstone scans)</text>
+<rect x="30.00" y="3770" width="1140.00" height="24" fill="#fff" stroke="#ddd" stroke-width="1" opacity="1" />
+<text x="38" y="3786" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="monospace">gfs::compact(image)</text>
+<text x="480" y="3786" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">writes a whole new image</text>
+<text x="780" y="3786" font-size="11" text-anchor="start" fill="#222" font-weight="normal" font-family="sans-serif">drops the journal overhead; ids stable</text></svg>

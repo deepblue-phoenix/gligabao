@@ -1,0 +1,8 @@
+[package]
+name = "gfs"
+version = "0.1.0"
+edition = "2021"
+description = "std side of gfs: append-only writer and file/slice readers on top of gfs-core."
+
+[dependencies]
+gfs-core = { path = "../gfs-core" }

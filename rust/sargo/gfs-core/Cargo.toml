@@ -1,0 +1,7 @@
+[package]
+name = "gfs-core"
+version = "0.1.0"
+edition = "2021"
+description = "gfs on-disk format: append-only block storage for nodes, edges, attributes and embeddings. no_std, no allocator, no dependencies."
+
+[dependencies]
