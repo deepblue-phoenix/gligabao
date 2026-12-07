@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.268.1] - 2026-12-07
+
+### Added
+
+- `docs/graph_algo/graph-outputs.md`: an overview of what the graph models of sargo (GCNII\*, GATII\*, GraphGPS) can output.
+
 ## [0.268.0] - 2026-12-07
 
 ### Added
