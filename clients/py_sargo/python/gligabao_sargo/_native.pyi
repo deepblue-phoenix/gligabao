@@ -10,15 +10,17 @@ IndexArray = Union[Sequence[int], npt.NDArray[np.integer]]
 MODELS: list[str]
 
 class Graph:
-    def __init__(self, n: int, edges: IntArray, names: Sequence[str] | None = None, types: Sequence[str] | None = None) -> None: ...
+    def __init__(self, n: int, edges: IntArray, names: Sequence[str] | None = None, types: Sequence[str] | None = None, base: int | None = None) -> None: ...
     @staticmethod
-    def from_edges(edges: IntArray, n: int | None = None, names: Sequence[str] | None = None, types: Sequence[str] | None = None) -> Graph: ...
+    def from_edges(edges: IntArray, n: int | None = None, names: Sequence[str] | None = None, types: Sequence[str] | None = None, base: int | None = None) -> Graph: ...
     @property
     def n(self) -> int: ...
     @property
     def n_edges(self) -> int: ...
     @property
     def edges(self) -> npt.NDArray[np.int64]: ...
+    @property
+    def base(self) -> int | None: ...
     @property
     def names(self) -> list[str]: ...
     @property
@@ -87,6 +89,20 @@ class LinkEval:
     cases: int
     cosine: Metrics
     head: Metrics | None
+
+class EnrichLink:
+    concept: int
+    ontology: int
+    score: float
+    name: str | None
+    ontology_name: str | None
+
+class Enrichment:
+    method: str
+    concepts: int
+    ontology: int
+    links: list[EnrichLink]
+    def __len__(self) -> int: ...
 
 class Job:
     state: str
@@ -171,6 +187,25 @@ class Sargo:
         encoder: str | None = None,
         class_weight: float = 0.0,
         init: bool | None = None,
+        wait: bool = False,
+    ) -> Job: ...
+    def enrich(
+        self, graph: Graph, ontology: Graph, *, user_id: str | None = None, top_k: int = 3, threshold: float = 0.0, method: str | None = None
+    ) -> Enrichment: ...
+    def enrich_eval(self, graphs: Sequence[Graph], *, user_id: str | None = None) -> LinkEval: ...
+    def train_enrich(
+        self,
+        user_id: str,
+        graphs: Sequence[Graph],
+        *,
+        validation: Sequence[Graph] | None = None,
+        model: str | None = None,
+        epochs: int | None = None,
+        lr: float | None = None,
+        batch: int | None = None,
+        hidden: int | None = None,
+        depth: int | None = None,
+        seed: int | None = None,
         wait: bool = False,
     ) -> Job: ...
     def train_status(self, user_id: str) -> TrainStatus: ...

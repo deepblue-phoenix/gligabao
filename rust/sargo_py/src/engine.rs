@@ -2,7 +2,7 @@
 
 use crate::convert::{self, bad_request, from_router, from_user};
 use crate::graph::{Graph, NewNode};
-use crate::results::{self, Inference, Job, LinkEval, LinkPrediction, TrainStatus};
+use crate::results::{self, Enrichment, Inference, Job, LinkEval, LinkPrediction, TrainStatus};
 use numpy::{PyArray1, ToPyArray};
 use pyo3::exceptions::PyTimeoutError;
 use pyo3::prelude::*;
@@ -10,6 +10,7 @@ use sargo::api::Gcnii;
 use sargo::config::Config;
 use sargo::gcnii::dataset::{samples_from_graphs, Sample};
 use sargo::gcnii::engine::Kind;
+use sargo::gcnii::enrich::{self, Proposal};
 use sargo::gcnii::graph::Graph as CoreGraph;
 use sargo::gcnii::link::Method;
 use sargo::gcnii::link_eval::{compare_typed, EvalOptions};
@@ -38,6 +39,22 @@ fn labelled(graphs: &[PyRef<'_, Graph>], labels: Option<Vec<String>>, what: &str
         Some(labels) => Ok(graphs.iter().zip(labels).map(|(g, l)| ((*g.inner).clone(), Some(l))).collect()),
         None => Ok(graphs.iter().map(|g| ((*g.inner).clone(), None)).collect()),
     }
+}
+
+/// The graphs as samples for the enrichment task; an error for a graph without a `base`.
+fn enriched_samples(graphs: &[PyRef<'_, Graph>]) -> Result<Vec<Sample>, String> {
+    graphs
+        .iter()
+        .enumerate()
+        .map(|(i, g)| match g.inner.base {
+            None => Err(format!("graphs[{i}] has no base (it is not an enriched graph)")),
+            Some(_) => Ok(Sample {
+                path: format!("graphs[{i}]"),
+                graph: (*g.inner).clone(),
+                label: 0,
+            }),
+        })
+        .collect()
 }
 
 fn kind_of(model: Option<&str>) -> Result<Kind, String> {
@@ -291,6 +308,93 @@ impl Sargo {
         let (samples, val_samples, classes) = samples_from_graphs(train, val, default_class).map_err(|e| bad_request(py, &e))?;
         let job = users
             .start_link_samples(&user_id, samples, val_samples, classes, opts, from_current)
+            .map_err(|e| from_user(py, e))?;
+        self.finish_start(py, &users, &user_id, job, wait)
+    }
+
+    /// Proposes the grounding of a graph (the concepts) to an ontology (a graph too): for each concept the `top_k` ontology nodes with the best
+    /// score, only those scoring at least `threshold`. The model is one trained with `train_enrich`. `method` is "cosine" or "head" (default:
+    /// the head if the model has one).
+    #[pyo3(signature = (graph, ontology, *, user_id=None, top_k=3, threshold=0.0, method=None))]
+    fn enrich(&self, py: Python<'_>, graph: &Graph, ontology: &Graph, user_id: Option<String>, top_k: usize, threshold: f32, method: Option<&str>) -> PyResult<Enrichment> {
+        if top_k == 0 {
+            return Err(bad_request(py, "top_k must be a whole number >= 1"));
+        }
+        let method = method.map(Method::parse).transpose().map_err(|e| bad_request(py, &e))?;
+        let (graph, onto) = (Arc::clone(&graph.inner), Arc::clone(&ontology.inner));
+        py.allow_threads(|| {
+            let model = self.gcnii.model(user_id.as_deref())?;
+            enrich::rank(model.model(), &graph, &onto, method, Proposal { top_k, threshold }).map_err(|e| sargo::error::RouterError::new(400, &e))
+        })
+        .map(|doc| results::enrichment(&doc))
+        .map_err(|e| from_router(py, e))
+    }
+
+    /// Tests a model on enriched graphs (graphs with a `base`) with their grounding hidden: for each concept the ontology nodes are ranked and
+    /// the grounded ones are the targets. Both ways to score (cosine and head), `cases` being the number of concepts.
+    #[pyo3(signature = (graphs, *, user_id=None))]
+    fn enrich_eval(&self, py: Python<'_>, graphs: Vec<PyRef<'_, Graph>>, user_id: Option<String>) -> PyResult<LinkEval> {
+        let samples = enriched_samples(&graphs).map_err(|e| bad_request(py, &e))?;
+        py.allow_threads(|| {
+            let model = self.gcnii.model(user_id.as_deref()).map_err(|e| (e.status, e.message))?;
+            let cosine = enrich::measure(model.model(), &samples, Method::Cosine).map_err(|e| (400, e))?;
+            let head = model
+                .model()
+                .link
+                .as_ref()
+                .map(|_| enrich::measure(model.model(), &samples, Method::Head))
+                .transpose()
+                .map_err(|e| (400, e))?;
+            Ok((cosine, head))
+        })
+        .map(|(cosine, head)| results::link_eval_of(cosine, head))
+        .map_err(|e| from_user(py, e))
+    }
+
+    /// Starts the enrichment training of `user_id` in the background: `graphs` are enriched graphs (each with a `base`: the concepts first, then
+    /// the ontology nodes, the edges between them the grounding). Each epoch the grounding of every graph is hidden from the encoder and is
+    /// what the link head and the encoder learn to predict (`train_link` with an encoder that trains, from scratch). `validation` graphs are
+    /// scored at the end (`Job.val_link_eval` is the node-prediction score: use `enrich_eval` for the enrichment one). See `train` for the rest.
+    #[pyo3(signature = (user_id, graphs, *, validation=None, model=None, epochs=None, lr=None, batch=None, hidden=None, depth=None, seed=None, wait=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn train_enrich(
+        &self,
+        py: Python<'_>,
+        user_id: String,
+        graphs: Vec<PyRef<'_, Graph>>,
+        validation: Option<Vec<PyRef<'_, Graph>>>,
+        model: Option<&str>,
+        epochs: Option<usize>,
+        lr: Option<f32>,
+        batch: Option<usize>,
+        hidden: Option<usize>,
+        depth: Option<usize>,
+        seed: Option<u64>,
+        wait: bool,
+    ) -> PyResult<Job> {
+        let users = Arc::clone(self.users(py)?);
+        let base = train_options(model, epochs, lr, batch, hidden, depth, seed).map_err(|e| bad_request(py, &e))?;
+        let opts = LinkOptions {
+            epochs: base.epochs,
+            lr: base.lr,
+            batch: base.batch,
+            hidden: base.hidden,
+            depth: base.depth,
+            kind: base.kind,
+            seed: base.seed,
+            holdout: 0.2,
+            encoder: Encoder::Train,
+            class_weight: 0.0,
+        };
+        check_link_options(&opts).map_err(|e| from_user(py, e))?;
+        let validation = validation.unwrap_or_default();
+        enriched_samples(&graphs).map_err(|e| bad_request(py, &e))?;
+        enriched_samples(&validation).map_err(|e| bad_request(py, &e))?;
+        let train = labelled(&graphs, None, "graphs").map_err(|e| bad_request(py, &e))?;
+        let val = labelled(&validation, None, "validation").map_err(|e| bad_request(py, &e))?;
+        let (samples, val_samples, classes) = samples_from_graphs(train, val, Some("_")).map_err(|e| bad_request(py, &e))?;
+        let job = users
+            .start_link_samples(&user_id, samples, val_samples, classes, opts, false)
             .map_err(|e| from_user(py, e))?;
         self.finish_start(py, &users, &user_id, job, wait)
     }

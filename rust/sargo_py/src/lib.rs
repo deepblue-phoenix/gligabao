@@ -6,7 +6,7 @@
 //! Layout:
 //!   convert.rs   Python values -> Rust (integer arrays, strings), Rust errors -> the exceptions of `gligabao_sargo.errors`
 //!   graph.rs     `Graph`, `NewNode`
-//!   results.rs   the result objects (`Inference`, `LinkPrediction`, `LinkEval`, `Job`, `TrainStatus`)
+//!   results.rs   the result objects (`Inference`, `LinkPrediction`, `LinkEval`, `Enrichment`, `Job`, `TrainStatus`)
 //!   features.rs  `node_features`: the type vocabulary and the initial matrix X, for debugging
 //!   rwse.rs      `random_walk`: the adjacency, the transition matrix and the RWSE of GraphGPS, for debugging
 //!   engine.rs    `Sargo`: the models of a config / a models directory, and every operation on them
@@ -31,6 +31,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<results::LinkPrediction>()?;
     m.add_class::<results::Metrics>()?;
     m.add_class::<results::LinkEval>()?;
+    m.add_class::<results::EnrichLink>()?;
+    m.add_class::<results::Enrichment>()?;
     m.add_class::<results::Job>()?;
     m.add_class::<results::TrainStatus>()?;
     m.add_class::<engine::Sargo>()?;

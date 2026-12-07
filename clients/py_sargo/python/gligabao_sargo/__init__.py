@@ -12,6 +12,8 @@
 
 from ._native import (
     MODELS,
+    EnrichLink,
+    Enrichment,
     Graph,
     Inference,
     Job,
@@ -46,6 +48,8 @@ __all__ = [
     "RandomWalk",
     "random_walk",
     "Inference",
+    "Enrichment",
+    "EnrichLink",
     "LinkScore",
     "LinkPrediction",
     "Metrics",

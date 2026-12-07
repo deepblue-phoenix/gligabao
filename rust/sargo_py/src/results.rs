@@ -212,6 +212,15 @@ impl LinkEval {
     }
 }
 
+/// A `LinkEval` of the metrics of the two scoring methods.
+pub fn link_eval_of(cosine: core_eval::Metrics, head: Option<core_eval::Metrics>) -> LinkEval {
+    LinkEval {
+        cases: cosine.cases,
+        cosine: metrics(&cosine),
+        head: head.as_ref().map(metrics),
+    }
+}
+
 pub fn link_eval(e: &core_eval::LinkEval) -> LinkEval {
     LinkEval {
         cases: e.cases,
@@ -324,5 +333,69 @@ pub fn train_status(s: &core_users::TrainStatus) -> TrainStatus {
         epoch: s.epoch,
         epoch_loss: s.epoch_loss,
         epoch_losses: s.epoch_losses.clone(),
+    }
+}
+
+/// One proposed grounding: the concept (a node of the graph), the ontology node (a node of the ontology graph, its own index) and the score.
+#[pyclass(frozen, get_all, module = "gligabao_sargo")]
+#[derive(Clone)]
+pub struct EnrichLink {
+    pub concept: usize,
+    pub ontology: usize,
+    pub score: f32,
+    pub name: Option<String>,
+    pub ontology_name: Option<String>,
+}
+
+#[pymethods]
+impl EnrichLink {
+    fn __repr__(&self) -> String {
+        format!("EnrichLink(concept={}, ontology={}, score={:.4})", self.concept, self.ontology, self.score)
+    }
+}
+
+/// The groundings proposed for a graph: `method`, `concepts`, `ontology` (the sizes of the two graphs) and `links`, by concept, best first.
+#[pyclass(frozen, get_all, module = "gligabao_sargo")]
+#[derive(Clone)]
+pub struct Enrichment {
+    pub method: String,
+    pub concepts: usize,
+    pub ontology: usize,
+    pub links: Vec<EnrichLink>,
+}
+
+#[pymethods]
+impl Enrichment {
+    fn __len__(&self) -> usize {
+        self.links.len()
+    }
+
+    fn __repr__(&self) -> String {
+        format!("Enrichment(method={:?}, concepts={}, links={})", self.method, self.concepts, self.links.len())
+    }
+}
+
+/// `enrich::rank`'s document as an `Enrichment`.
+pub fn enrichment(doc: &serde_json::Value) -> Enrichment {
+    let num = |v: &serde_json::Value, k: &str| v[k].as_u64().unwrap_or(0) as usize;
+    let text = |v: &serde_json::Value, k: &str| v[k].as_str().map(str::to_string);
+    Enrichment {
+        method: text(doc, "method").unwrap_or_default(),
+        concepts: num(doc, "concepts"),
+        ontology: num(doc, "ontology"),
+        links: doc["links"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|l| EnrichLink {
+                        concept: num(l, "concept"),
+                        ontology: num(l, "ontology"),
+                        score: l["score"].as_f64().unwrap_or(0.0) as f32,
+                        name: text(l, "name"),
+                        ontology_name: text(l, "ontology_name"),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }

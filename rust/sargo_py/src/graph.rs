@@ -14,7 +14,7 @@ use std::sync::Arc;
 ///     Graph(3, np.array([[0, 1], [1, 2]]), types=["a", "b", "a"])
 ///
 /// It is built once (the normalized adjacency is computed here) and can be used for any number of calls. Duplicate edges are merged and a
-/// self loop is ignored.
+/// self loop is ignored. `base` marks an enriched graph (see the `base` property) for the enrichment task.
 #[pyclass(frozen, module = "gligabao_sargo")]
 pub struct Graph {
     pub inner: Arc<CoreGraph>,
@@ -24,8 +24,8 @@ pub struct Graph {
 impl Graph {
     /// `edges`: a list of `(a, b)` pairs or an integer array of shape `(E, 2)`; `names` and `types`: one string per node.
     #[new]
-    #[pyo3(signature = (n, edges, names=None, types=None))]
-    fn new(py: Python<'_>, n: usize, edges: &Bound<'_, PyAny>, names: Option<Vec<String>>, types: Option<Vec<String>>) -> PyResult<Graph> {
+    #[pyo3(signature = (n, edges, names=None, types=None, base=None))]
+    fn new(py: Python<'_>, n: usize, edges: &Bound<'_, PyAny>, names: Option<Vec<String>>, types: Option<Vec<String>>, base: Option<usize>) -> PyResult<Graph> {
         let edges = convert::edges(py, edges)?;
         let per_node = |what: &str, items: Option<Vec<String>>| match items {
             None => Ok(vec![String::new(); n]),
@@ -33,19 +33,22 @@ impl Graph {
             Some(items) => Err(PyValueError::new_err(format!("{what} has {} entries for n = {n}", items.len()))),
         };
         let (names, types) = (per_node("names", names)?, per_node("types", types)?);
+        if base.is_some_and(|b| b < 1 || b >= n) {
+            return Err(convert::bad_request(py, &format!("base must be a whole number in 1..{n}")));
+        }
         let graph = CoreGraph::new(n, &edges).map_err(|err| convert::bad_request(py, &err))?;
         Ok(Graph {
-            inner: Arc::new(CoreGraph { names, types, ..graph }),
+            inner: Arc::new(CoreGraph { names, types, base, ..graph }),
         })
     }
 
     /// The graph of `edges`, with `n` the largest node index + 1 (or the given `n`).
     #[staticmethod]
-    #[pyo3(signature = (edges, n=None, names=None, types=None))]
-    fn from_edges(py: Python<'_>, edges: &Bound<'_, PyAny>, n: Option<usize>, names: Option<Vec<String>>, types: Option<Vec<String>>) -> PyResult<Graph> {
+    #[pyo3(signature = (edges, n=None, names=None, types=None, base=None))]
+    fn from_edges(py: Python<'_>, edges: &Bound<'_, PyAny>, n: Option<usize>, names: Option<Vec<String>>, types: Option<Vec<String>>, base: Option<usize>) -> PyResult<Graph> {
         let parsed = convert::edges(py, edges)?;
         let n = n.unwrap_or_else(|| parsed.iter().map(|&(a, b)| a.max(b) + 1).max().unwrap_or(0));
-        Graph::new(py, n, edges, names, types)
+        Graph::new(py, n, edges, names, types, base)
     }
 
     /// The number of nodes.
@@ -69,6 +72,13 @@ impl Graph {
         } else {
             PyArray2::from_vec2(py, &rows).map_err(|err| PyValueError::new_err(err.to_string()))
         }
+    }
+
+    /// The number of concepts of an enriched graph (nodes `0..base` are the concepts, the rest come from an ontology, the edges between the
+    /// two parts are the grounding), or None for a plain graph.
+    #[getter]
+    fn base(&self) -> Option<usize> {
+        self.inner.base
     }
 
     /// The name of every node ("" = none).

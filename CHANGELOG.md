@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.268.0] - 2026-12-07
+
+### Added
+
+- `gligabao_sargo` enrichment: `Graph(..., base=B)` / `Graph.base` mark an enriched graph; `Sargo.train_enrich(user_id, graphs, ...)` trains on such graphs (the grounding is hidden and learned, the encoder trains), `Sargo.enrich(graph, ontology, top_k=, threshold=, method=)` proposes the ontology nodes for each concept (`Enrichment` of `EnrichLink`) and `Sargo.enrich_eval(graphs)` scores a model on enriched graphs with the grounding hidden.
+
 ## [0.267.0] - 2026-12-07
 
 ### Added
