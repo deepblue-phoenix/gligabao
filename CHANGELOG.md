@@ -5,6 +5,14 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.269.0] - 2026-12-08
+
+### Added
+
+- sargo `graph-core`: opt-in metrics for GCNII* and GraphGPS (`Workspace::enable_metrics(clock)`, `Workspace::metrics()`; `gcnii::Metrics`, `graphgps::Metrics`). Off by default (one `Option` check per pass). Counters (calls, nodes, edges, layers, examples, loss), estimated FLOPs from the shapes, time only if the embedder gives a clock function (read twice per `encode` and per `backward_encoder`, never in a loop), and streaming gradient statistics (count, mean, L2, RMS, max, non-finite) per tensor group, computed in one sweep after the backward pass. The results of the passes do not change. GATII* has no metrics yet.
+- `gligabao_sargo`: `Sargo.infer(..., metrics=True)` fills `Inference.metrics` and `Sargo.embed(..., metrics=True)` returns `(embedding, metrics)`; both give a `RunMetrics` (`model`, `counters`, `grads`, `to_dict()`). Without the flag nothing is measured. Trainings too: `train`, `train_link` and `train_enrich` take `metrics=True`, and `Job.metrics` (live in `train_status` while running, final when over) sums the counters, estimated FLOPs, time and gradient statistics of all the steps. Measuring does not change the trained weights.
+- `docs/graph_algo/metrics.md` and `metrics-training.md`: new pages on the metrics and on measuring a training; linked from `gcnii-core.md`.
+
 ## [0.268.3] - 2026-12-07
 
 ### Changed

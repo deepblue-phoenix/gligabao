@@ -163,6 +163,7 @@ fn cmd_train(dir: &str, save: &Path, flags: &HashMap<String, String>) -> Result<
         seed,
         grad_stats: flag_opt(flags, "grad-stats")?,
         grad_map: flag_opt(flags, "grad-map")?,
+        metrics: false,
     };
     if opts.hidden < 1 || opts.depth < 1 {
         return Err("--hidden and --depth must be >= 1".to_string());
@@ -291,6 +292,7 @@ fn cmd_train_link(dir: &str, save: &Path, flags: &HashMap<String, String>) -> Re
         holdout: flag_num(flags, "holdout", 0.2)?,
         encoder,
         class_weight: flag_num(flags, "class-weight", 0.0)?,
+        metrics: false,
     };
     if !(opts.holdout > 0.0 && opts.holdout < 1.0) {
         return Err("--holdout must be between 0 and 1".to_string());

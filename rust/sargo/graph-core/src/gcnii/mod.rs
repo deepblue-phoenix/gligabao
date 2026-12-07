@@ -8,7 +8,7 @@
 //!   H_l  = ReLU(A_l ((1-β_l) I + β_l W1_l) + B_l ((1-β_l) I + β_l W2_l))     l = 1..depth, β_l = ln(λ/l + 1)
 //!   out  = Wo · mean_nodes(H_depth) + bo                                     graph embedding -> class logits
 //!
-//! Files: `dims.rs` (size and parameter layout), `init.rs`, `propagate.rs` (Â and its backward), `workspace.rs` (the work buffer and the
+//! Files: `dims.rs` (size and parameter layout), `init.rs`, `metrics.rs` (counters, FLOPs, time, gradient statistics; off unless `Workspace::enable_metrics`), `propagate.rs` (Â and its backward), `workspace.rs` (the work buffer and the
 //! passes), `ffi.rs` (C ABI), `tests.rs`.
 //!
 //! **Memory.** Nothing is allocated. The caller gives: the parameters (one flat `&[f32]`, `Dims::params_len`; the gradients the same layout),
@@ -18,6 +18,7 @@
 pub mod dims;
 pub mod ffi;
 pub mod init;
+pub mod metrics;
 pub mod propagate;
 pub mod workspace;
 #[cfg(test)]
@@ -25,5 +26,6 @@ mod tests;
 
 pub use dims::Dims;
 pub use init::init_params;
+pub use metrics::Metrics;
 pub use propagate::{propagate, propagate_backward};
 pub use workspace::{workspace_len, Workspace};

@@ -28,7 +28,7 @@
 use super::features::TypeVocab;
 use super::graph::Graph;
 use super::math::Rng;
-use super::engine::{init_params, workspace_len, Dims, Kind, Workspace};
+use super::engine::{init_params, now_ns, workspace_len, Dims, Kind, Metrics, Workspace};
 use graph_core::common::input::{Gradients, Input, LinkGradients, LinkTask};
 
 pub use graph_core::common::link::LINK_INIT_SCALE;
@@ -146,6 +146,8 @@ pub struct ExampleGrads {
     /// The gradient probes, `depth + 1` vectors of [hidden][n] (empty unless asked for): probe 0 is the whole
     /// gradient of H0 (before its ReLU mask), probe l the part layer l adds to it through the initial residual.
     pub probes: Vec<Vec<f32>>,
+    /// The metrics of the pass, if it was asked to measure (`None` for GATII*).
+    pub metrics: Option<Metrics>,
 }
 
 /// Element-wise sum of two gradient sets.
@@ -307,22 +309,34 @@ impl GcniiStar {
 
     /// Runs the core on `g` and `x`, with or without the head, on a work buffer made for `training` or only for inference.
     fn run(&self, g: &Graph, x: &[f32], training: bool, head: bool) -> Cache {
+        self.run_measured(g, x, training, head, false).0
+    }
+
+    /// `run`, and with `measure` the metrics of the pass (timed with `engine::now_ns`; `None` for GATII*).
+    fn run_measured(&self, g: &Graph, x: &[f32], training: bool, head: bool, measure: bool) -> (Cache, Option<Metrics>) {
         let (csr, d) = (Csr::of(g), self.dims());
         let cg = csr.graph();
         let mut buf = vec![0.0; workspace_len(&d, g.n, cg.nnz(), training)];
         let mut ws = Workspace::new(d, g.n, cg.nnz(), training, &mut buf).expect("the buffer is sized by workspace_len");
+        if measure {
+            ws.enable_metrics(Some(now_ns));
+        }
         let p = Self::join(&self.params);
         let input = Input { params: &p, graph: cg, x };
         let done = if head { ws.forward(input) } else { ws.encode(input) };
         done.expect("x and the graph fit the model");
         let (pooled, logits, last_h) = (ws.pooled().to_vec(), if head { ws.logits().to_vec() } else { Vec::new() }, ws.last_h().to_vec());
-        Cache {
-            buf,
-            training,
-            pooled,
-            logits,
-            last_h,
-        }
+        let metrics = ws.metrics();
+        (
+            Cache {
+                buf,
+                training,
+                pooled,
+                logits,
+                last_h,
+            },
+            metrics,
+        )
     }
 
     //------------------------------------------------------------------------------------------------------------
@@ -330,6 +344,18 @@ impl GcniiStar {
     /// The class logits of a graph (forward pass only). x: the initial matrix X of the graph.
     pub fn logits(&self, g: &Graph, x: &[f32]) -> Vec<f32> {
         self.run(g, x, false, true).logits
+    }
+
+    /// `logits`, and the metrics of the pass (`None` for GATII*).
+    pub fn logits_measured(&self, g: &Graph, x: &[f32]) -> (Vec<f32>, Option<Metrics>) {
+        let (cache, metrics) = self.run_measured(g, x, false, true, true);
+        (cache.logits, metrics)
+    }
+
+    /// `embed`, and the metrics of the pass (`None` for GATII*).
+    pub fn embed_measured(&self, g: &Graph) -> (Vec<f32>, Option<Metrics>) {
+        let (cache, metrics) = self.run_measured(g, &self.vocab.initial_matrix(g), false, false, true);
+        (cache.pooled, metrics)
     }
 
     /// The graph embedding (pooled vector before the head), [hidden].
@@ -365,11 +391,27 @@ impl GcniiStar {
         batch_len: usize,
         with_probes: bool,
     ) -> ExampleGrads {
+        self.example_grads_with(g, x, label, batch_len, with_probes, false)
+    }
+
+    /// `example_grads`, and with `measure` the metrics of the pass in the result (timed with `engine::now_ns`).
+    pub fn example_grads_with(
+        &self,
+        g: &Graph,
+        x: &[f32],
+        label: usize,
+        batch_len: usize,
+        with_probes: bool,
+        measure: bool,
+    ) -> ExampleGrads {
         let (csr, d) = (Csr::of(g), self.dims());
         let cg = csr.graph();
         let hn = d.hidden * g.n;
         let mut buf = vec![0.0; workspace_len(&d, g.n, cg.nnz(), true)];
         let mut ws = Workspace::new(d, g.n, cg.nnz(), true, &mut buf).expect("the buffer is sized by workspace_len");
+        if measure {
+            ws.enable_metrics(Some(now_ns));
+        }
         let mut grads = vec![0.0; d.params_len()];
         let mut probes = with_probes.then(|| vec![0.0; (d.depth + 1) * hn]);
         let p = Self::join(&self.params);
@@ -380,6 +422,7 @@ impl GcniiStar {
         ExampleGrads {
             loss,
             correct,
+            metrics: ws.metrics(),
             grads: self.split(&grads),
             probes: probes.map_or_else(Vec::new, |p| p.chunks(hn).map(|c| c.to_vec()).collect()),
         }
@@ -424,12 +467,16 @@ impl GcniiStar {
 
     /// The link loss of one graph with `x`, the pairs `(u, v, label)` and the link head: (mean loss, pairs right, gradient of the head, and
     /// with `with_encoder` the gradients of the encoder tensors, zeros in the head tensors), all multiplied by `scale`.
-    pub fn link_grads(&self, g: &Graph, x: &[f32], pairs: &[(usize, usize, f32)], with_encoder: bool, scale: f32) -> Result<(f32, usize, Vec<f32>, Option<Grads>), String> {
+    /// With `measure` the metrics of the pass are returned too (timed with `engine::now_ns`).
+    pub fn link_grads(&self, g: &Graph, x: &[f32], pairs: &[(usize, usize, f32)], with_encoder: bool, scale: f32, measure: bool) -> Result<(f32, usize, Vec<f32>, Option<Grads>, Option<Metrics>), String> {
         let head = self.link_head()?;
         let (csr, d) = (Csr::of(g), self.dims());
         let cg = csr.graph();
         let mut buf = vec![0.0; workspace_len(&d, g.n, cg.nnz(), true)];
         let mut ws = Workspace::new(d, g.n, cg.nnz(), true, &mut buf).map_err(|e| e.to_string())?;
+        if measure {
+            ws.enable_metrics(Some(now_ns));
+        }
         let mut head_grads = vec![0.0; head.as_slice().len()];
         let mut encoder = with_encoder.then(|| vec![0.0; d.params_len()]);
         let p = Self::join(&self.params);
@@ -437,7 +484,7 @@ impl GcniiStar {
         let (loss, correct) = ws
             .link_grads(Input { params: &p, graph: cg, x }, LinkTask { head, pairs }, scale, out)
             .map_err(|e| e.to_string())?;
-        Ok((loss, correct, head_grads, encoder.map(|e| self.split(&e))))
+        Ok((loss, correct, head_grads, encoder.map(|e| self.split(&e)), ws.metrics()))
     }
 }
 

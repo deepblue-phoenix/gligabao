@@ -4,6 +4,7 @@
 use graph_core::common::input::{Gradients, Input, LinkGradients, LinkTask};
 use graph_core::common::rng::Rng;
 use graph_core::common::error::Error;
+use graph_core::common::metrics::{Clock, GradStat};
 use graph_core::{gatii, gcnii, graphgps};
 
 /// Which model.
@@ -65,6 +66,62 @@ pub fn init_params(d: &Dims, rng: &mut Rng, params: &mut [f32]) {
     }
 }
 
+/// The clock of the metrics: nanoseconds since the first call in the process (monotonic). `graph-core` has no clock; this is the one it is given.
+pub fn now_ns() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
+}
+
+/// The metrics of a `Workspace` (GATII* has none yet).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Metrics {
+    Gcnii(gcnii::Metrics),
+    GraphGps(graphgps::Metrics),
+}
+
+impl Metrics {
+    /// The model: "gcnii" or "graphgps".
+    pub fn model(&self) -> &'static str {
+        match self {
+            Metrics::Gcnii(_) => "gcnii",
+            Metrics::GraphGps(_) => "graphgps",
+        }
+    }
+
+    /// The metrics of both, added (for the passes of a training, say one per example). If they are of different models, `self`.
+    pub fn merge(self, o: Metrics) -> Metrics {
+        match (self, o) {
+            (Metrics::Gcnii(a), Metrics::Gcnii(b)) => Metrics::Gcnii(a.merge(b)),
+            (Metrics::GraphGps(a), Metrics::GraphGps(b)) => Metrics::GraphGps(a.merge(b)),
+            (a, _) => a,
+        }
+    }
+
+    /// The counters by name (`graph_core::gcnii::Metrics::counters`).
+    pub fn counters(&self) -> Vec<(&'static str, f64)> {
+        match self {
+            Metrics::Gcnii(m) => m.counters().to_vec(),
+            Metrics::GraphGps(m) => m.counters().to_vec(),
+        }
+    }
+
+    /// The gradient statistics by name.
+    pub fn grads(&self) -> Vec<(&'static str, GradStat)> {
+        match self {
+            Metrics::Gcnii(m) => m.grads().to_vec(),
+            Metrics::GraphGps(m) => m.grads().to_vec(),
+        }
+    }
+}
+
+/// `a` and `b` added; whichever exists if only one does.
+pub fn merge_opt(a: Option<Metrics>, b: Option<Metrics>) -> Option<Metrics> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.merge(b)),
+        (a, b) => a.or(b),
+    }
+}
+
 /// The work buffer of the model of the `Kind`.
 pub enum Workspace<'a> {
     Gcnii(gcnii::Workspace<'a>),
@@ -89,6 +146,22 @@ impl<'a> Workspace<'a> {
             Kind::Gatii => Workspace::Gatii(gatii::Workspace::new(d.gatii(), n, nnz, training, buf)?),
             Kind::GraphGps => Workspace::GraphGps(graphgps::Workspace::new(d.graphgps(), n, nnz, training, buf)?),
         })
+    }
+    /// Turns the metrics on for the passes that follow, timed with `clock` if given. GATII* ignores it.
+    pub fn enable_metrics(&mut self, clock: Option<Clock>) {
+        match self {
+            Workspace::Gcnii(w) => w.enable_metrics(clock),
+            Workspace::GraphGps(w) => w.enable_metrics(clock),
+            Workspace::Gatii(_) => {}
+        }
+    }
+    /// What was recorded since `enable_metrics`; `None` if they are off or the model has none.
+    pub fn metrics(&self) -> Option<Metrics> {
+        match self {
+            Workspace::Gcnii(w) => w.metrics().copied().map(Metrics::Gcnii),
+            Workspace::GraphGps(w) => w.metrics().copied().map(Metrics::GraphGps),
+            Workspace::Gatii(_) => None,
+        }
     }
     pub fn pooled(&self) -> &[f32] {
         each!(self, w => w.pooled())

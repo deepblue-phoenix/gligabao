@@ -1,5 +1,5 @@
 from os import PathLike
-from typing import Sequence, Union
+from typing import Any, Literal, Sequence, Union, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -38,7 +38,19 @@ class NewNode:
     @property
     def neighbors(self) -> list[int]: ...
 
+class RunMetrics:
+    """What a call measured with `metrics=True`. FLOPs are estimates from the shapes."""
+    @property
+    def model(self) -> str: ...
+    @property
+    def counters(self) -> dict[str, float]: ...
+    @property
+    def grads(self) -> dict[str, dict[str, float]]: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
 class Inference:
+    @property
+    def metrics(self) -> RunMetrics | None: ...
     @property
     def class_name(self) -> str: ...
     @property
@@ -124,6 +136,7 @@ class Job:
     link_eval: LinkEval | None
     val_link_eval: LinkEval | None
     link_eval_error: str | None
+    metrics: RunMetrics | None
 
 class TrainStatus:
     user_id: str
@@ -145,8 +158,11 @@ class Sargo:
     ) -> None: ...
     def classes(self, user_id: str | None = None) -> list[str]: ...
     def has_model(self, user_id: str) -> bool: ...
-    def infer(self, graph: Graph, *, user_id: str | None = None, classes: Sequence[str] | None = None) -> Inference: ...
-    def embed(self, graph: Graph, *, user_id: str | None = None, normalize: bool = False) -> npt.NDArray[np.float32]: ...
+    def infer(self, graph: Graph, *, user_id: str | None = None, classes: Sequence[str] | None = None, metrics: bool = False) -> Inference: ...
+    @overload
+    def embed(self, graph: Graph, *, user_id: str | None = None, normalize: bool = False, metrics: Literal[False] = False) -> npt.NDArray[np.float32]: ...
+    @overload
+    def embed(self, graph: Graph, *, user_id: str | None = None, normalize: bool = False, metrics: Literal[True]) -> tuple[npt.NDArray[np.float32], RunMetrics | None]: ...
     def link(
         self, graph: Graph, node: NewNode | None = None, *, user_id: str | None = None, top_k: int | None = None, method: str | None = None
     ) -> LinkPrediction: ...
@@ -166,6 +182,7 @@ class Sargo:
         hidden: int | None = None,
         depth: int | None = None,
         seed: int | None = None,
+        metrics: bool = False,
         wait: bool = False,
     ) -> Job: ...
     def train_link(
@@ -183,6 +200,7 @@ class Sargo:
         hidden: int | None = None,
         depth: int | None = None,
         seed: int | None = None,
+        metrics: bool = False,
         holdout: float = 0.2,
         encoder: str | None = None,
         class_weight: float = 0.0,
@@ -206,6 +224,7 @@ class Sargo:
         hidden: int | None = None,
         depth: int | None = None,
         seed: int | None = None,
+        metrics: bool = False,
         wait: bool = False,
     ) -> Job: ...
     def train_status(self, user_id: str) -> TrainStatus: ...

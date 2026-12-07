@@ -2,6 +2,7 @@
 //! (global attention + LayerNorm + FFN), the mean pooling, the head, and their backward.
 
 use super::block;
+use super::Metrics;
 use super::dims::{Dims, K};
 use super::rwse;
 use crate::common::buf::{slot, split_slot, take};
@@ -11,6 +12,8 @@ use crate::common::input::{Gradients, Input, LinkGradients, LinkTask};
 use crate::common::layer;
 use crate::common::link;
 use crate::common::math::{beta, ALPHA};
+use crate::common::metrics::{since, tick, Clock};
+
 
 /// Floats of the work buffer, for `layers` kept layers of a graph of `n` nodes: (per layer, the RWSE input and its hidden layer, scratch).
 /// Scratch holds two rows of `n` (the softmax rows, the walk of the RWSE) and, when `training`, the gradients of the block.
@@ -90,6 +93,8 @@ pub struct Workspace<'a> {
     pub(crate) dh0: &'a mut [f32],
     pub(crate) dlogits: &'a mut [f32],
     pub(crate) dpooled: &'a mut [f32],
+    pub(crate) metrics: Option<Metrics>,
+    pub(crate) clock: Option<Clock>,
     pub(crate) gps_layer: &'a mut [f32],
     pub(crate) gps_global: &'a mut [f32],
     pub(crate) gps_scratch: &'a mut [f32],
@@ -119,10 +124,24 @@ impl<'a> Workspace<'a> {
             dh0: take(b, s.dh0),
             dlogits: take(b, s.dlogits),
             dpooled: take(b, s.dpooled),
+            metrics: None,
+            clock: None,
             gps_layer: take(b, s.gps_layer),
             gps_global: take(b, s.gps_global),
             gps_scratch: take(b, s.gps_scratch),
         })
+    }
+
+    /// Turns the metrics on (a fresh `Metrics`) for the passes that follow. With a `clock` the passes are also timed, with its two calls
+    /// at the start and the end of `encode` and `backward_encoder`; without one there is no timing.
+    pub fn enable_metrics(&mut self, clock: Option<Clock>) {
+        self.metrics = Some(Metrics::default());
+        self.clock = clock;
+    }
+
+    /// What was recorded since `enable_metrics`; `None` if the metrics are off.
+    pub fn metrics(&self) -> Option<&Metrics> {
+        self.metrics.as_ref()
     }
 
     fn hslot(&self, l: usize) -> usize {
@@ -178,6 +197,7 @@ impl<'a> Workspace<'a> {
         let Input { params: p, graph, x } = input;
         let g = &graph;
         self.check(p, g, x)?;
+        let t0 = tick(self.metrics.is_some(), self.clock);
         let (d, n) = (self.d, self.n);
         let (hidden, fin) = (d.hidden, d.in_features);
         let hn = hidden * n;
@@ -201,6 +221,7 @@ impl<'a> Workspace<'a> {
             block::forward(&d, p, l, hp, o, &mut self.gps_layer[ai * per..(ai + 1) * per], n, self.gps_scratch);
         }
         layer::pool(&self.h[self.hslot(d.depth) * hn..], hidden, n, self.pooled);
+        self.metrics = self.metrics.map(|m| m.after_encode(&d, n, self.nnz, since(self.clock, t0)));
         Ok(())
     }
 
@@ -209,6 +230,7 @@ impl<'a> Workspace<'a> {
         self.encode(input)?;
         let (d, p) = (self.d, input.params);
         d.cls_head().forward(p, self.pooled, self.logits);
+        self.metrics = self.metrics.map(|m| m.after_head(&d));
         Ok(())
     }
 
@@ -229,6 +251,7 @@ impl<'a> Workspace<'a> {
         let (loss, correct) = layer::classify_backward(self.logits, label, scale, self.dlogits);
         d.cls_head().backward(p, self.pooled, self.dlogits, out.params, self.dpooled);
         layer::unpool(self.dpooled, d.hidden, n, self.dh);
+        self.metrics = self.metrics.map(|m| m.after_head_grads(&d, out.params).after_example(loss, correct));
         self.backward_encoder(input, out)?;
         Ok((loss, correct))
     }
@@ -248,6 +271,7 @@ impl<'a> Workspace<'a> {
         if grads.len() != p.len() || probes.as_ref().is_some_and(|pr| pr.len() != (d.depth + 1) * hn) {
             return Err(Error::Shape);
         }
+        let t0 = tick(self.metrics.is_some(), self.clock);
         let Workspace { h, a, dh, dz, da, dh0, gps_layer, gps_global, gps_scratch, .. } = self;
         let per = block::kept(&d, n);
         dh0.fill(0.0);
@@ -274,6 +298,7 @@ impl<'a> Workspace<'a> {
         rwse::backward(&d, p, z, ru, dh, n, grads, dz);
         // INPUT PROJECTION: db0 = Σ_nodes dZ0, dW0 = dZ0 Xᵀ
         layer::project_input_backward(dh, x, fin, hidden, n, grads, d.w0(), d.b0());
+        self.metrics = self.metrics.map(|m| m.after_backward(&d, n, self.nnz, grads, since(self.clock, t0)));
         Ok(())
     }
 
@@ -295,6 +320,7 @@ impl<'a> Workspace<'a> {
         let Workspace { h, dh, dz, da, d, .. } = &mut *self;
         let raw = &h[d.depth * hn..(d.depth + 1) * hn];
         let r = link::loss_and_grads(head, raw, hidden, n, pairs, scale, dz, da, dh, head_grads);
+        self.metrics = self.metrics.map(|m| m.after_link_head(head_grads));
         if let Some(grads) = encoder {
             self.backward_encoder(input, Gradients { params: grads, probes: None })?;
         }

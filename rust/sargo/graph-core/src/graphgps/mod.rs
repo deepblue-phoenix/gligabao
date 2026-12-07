@@ -11,7 +11,7 @@
 //! The pooling and the head are GCNII*'s. The tensors are laid out after `w0 .. bo` in the flat parameters: the RWSE MLP, then the block of
 //! every layer (`dims.rs`).
 //!
-//! Files: `dims.rs` (size, parameter layout, constants), `init.rs`, `rwse.rs`, `attention.rs`, `block.rs`, `ops.rs` (dense kernels),
+//! Files: `dims.rs` (size, parameter layout, constants), `init.rs`, `metrics.rs` (counters, FLOPs, time, gradient statistics; off unless `Workspace::enable_metrics`), `rwse.rs`, `attention.rs`, `block.rs`, `ops.rs` (dense kernels),
 //! `workspace.rs` (the work buffer and the passes), `ffi.rs` (C ABI), `tests.rs`.
 //!
 //! Memory: no allocation, all in the work buffer. The attention works row by row (a softmax row is `n` floats), never an `n × n` matrix,
@@ -22,6 +22,7 @@ pub mod block;
 pub mod dims;
 pub mod ffi;
 pub mod init;
+pub mod metrics;
 pub mod ops;
 pub mod rwse;
 pub mod workspace;
@@ -30,4 +31,5 @@ mod tests;
 
 pub use dims::{block_tensors, ffn, heads, rwse_tensors, BlockTensors, Dims, RwseTensors, K};
 pub use init::init_params;
+pub use metrics::Metrics;
 pub use workspace::{workspace_len, Workspace};

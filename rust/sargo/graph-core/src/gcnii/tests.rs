@@ -104,3 +104,85 @@ fn the_c_abi_gives_the_same_numbers() {
     assert!(grads.iter().any(|v| *v != 0.0));
     assert!(emb.iter().any(|v| *v != 0.0));
 }
+
+//--------------------------------------------------------------------------------------------------------------------
+// METRICS
+use core::sync::atomic::{AtomicU64, Ordering};
+
+static CLOCK_CALLS: AtomicU64 = AtomicU64::new(0);
+
+fn fake_clock() -> u64 {
+    1000 * CLOCK_CALLS.fetch_add(1, Ordering::SeqCst)
+}
+
+#[test]
+fn metrics_are_off_unless_enabled_and_do_not_change_the_results() {
+    let d = dims();
+    let gr = graph();
+    let g = graph_of(&gr);
+    let (p, x) = (params(d.params_len()), x(d.in_features, g.n));
+    let run = |on: bool| {
+        let mut buf = vec![0.0; workspace_len(&d, g.n, g.nnz(), true)];
+        let mut grads = vec![0.0; d.params_len()];
+        let mut ws = Workspace::new(d, g.n, g.nnz(), true, &mut buf).unwrap();
+        if on {
+            ws.enable_metrics(None);
+        }
+        let r = ws.example_grads(Input { params: &p, graph: g, x: &x }, 1, 1.0, Gradients { params: &mut grads, probes: None }).unwrap();
+        (r, grads, ws.metrics().copied())
+    };
+    let (off, on) = (run(false), run(true));
+    assert_eq!(off.2, None);
+    assert_eq!((off.0, &off.1), (on.0, &on.1));
+    assert!(on.2.is_some());
+}
+
+#[test]
+fn metrics_count_what_ran_and_the_gradients() {
+    let d = dims();
+    let gr = graph();
+    let g = graph_of(&gr);
+    let (p, x) = (params(d.params_len()), x(d.in_features, g.n));
+    let mut buf = vec![0.0; workspace_len(&d, g.n, g.nnz(), true)];
+    let mut grads = vec![0.0; d.params_len()];
+    let mut ws = Workspace::new(d, g.n, g.nnz(), true, &mut buf).unwrap();
+    ws.enable_metrics(None);
+    let (loss, _) = ws.example_grads(Input { params: &p, graph: g, x: &x }, 1, 1.0, Gradients { params: &mut grads, probes: None }).unwrap();
+    let m = *ws.metrics().unwrap();
+    assert_eq!((m.encode_calls, m.backward_calls, m.examples), (1, 1, 1));
+    assert_eq!((m.nodes, m.edges, m.layers), (g.n as u64, g.nnz() as u64, d.depth as u64));
+    assert_eq!(m.forward_flops, metrics::encode_flops(&d, g.n, g.nnz()) + 2 * (d.hidden * d.classes) as u64);
+    assert_eq!(m.backward_flops, metrics::backward_flops(&d, g.n, g.nnz()));
+    assert!((m.loss_sum - loss as f64).abs() < 1e-9);
+    // no clock: no time
+    assert_eq!((m.encode_ns, m.backward_ns), (0, 0));
+    // the statistics are of the gradient written
+    let all = m.grads().iter().fold(crate::common::metrics::GradStat::default(), |s, (_, g)| s.merge(*g));
+    assert!(all.count > 0 && all.non_finite == 0 && all.l2() > 0.0);
+    let total = grads.iter().map(|v| (*v as f64) * (*v as f64)).sum::<f64>();
+    assert!(all.sum_sq <= total * (1.0 + 1e-9) + 1e-12);
+    // a second pass adds up
+    ws.forward(Input { params: &p, graph: g, x: &x }).unwrap();
+    assert_eq!(ws.metrics().unwrap().encode_calls, 2);
+}
+
+#[test]
+fn metrics_time_the_passes_only_with_a_clock_and_never_more_than_twice_a_pass() {
+    let d = dims();
+    let gr = graph();
+    let g = graph_of(&gr);
+    let (p, x) = (params(d.params_len()), x(d.in_features, g.n));
+    let mut buf = vec![0.0; workspace_len(&d, g.n, g.nnz(), true)];
+    let mut grads = vec![0.0; d.params_len()];
+    let mut ws = Workspace::new(d, g.n, g.nnz(), true, &mut buf).unwrap();
+    let before = CLOCK_CALLS.load(Ordering::SeqCst);
+    ws.example_grads(Input { params: &p, graph: g, x: &x }, 1, 1.0, Gradients { params: &mut grads, probes: None }).unwrap();
+    assert_eq!(CLOCK_CALLS.load(Ordering::SeqCst), before, "no metrics: the clock is not read");
+    ws.enable_metrics(Some(fake_clock));
+    let before = CLOCK_CALLS.load(Ordering::SeqCst);
+    ws.example_grads(Input { params: &p, graph: g, x: &x }, 1, 1.0, Gradients { params: &mut grads, probes: None }).unwrap();
+    // encode and backward_encoder: a start and an end each, whatever the depth or the size of the graph
+    assert_eq!(CLOCK_CALLS.load(Ordering::SeqCst) - before, 4);
+    let m = ws.metrics().unwrap();
+    assert!(m.encode_ns > 0 && m.backward_ns > 0);
+}

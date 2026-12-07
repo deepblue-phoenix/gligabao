@@ -2,8 +2,8 @@
 
 use crate::convert::{self, bad_request, from_router, from_user};
 use crate::graph::{Graph, NewNode};
-use crate::results::{self, Enrichment, Inference, Job, LinkEval, LinkPrediction, TrainStatus};
-use numpy::{PyArray1, ToPyArray};
+use crate::results::{self, Enrichment, Inference, RunMetrics, Job, LinkEval, LinkPrediction, TrainStatus};
+use numpy::ToPyArray;
 use pyo3::exceptions::PyTimeoutError;
 use pyo3::prelude::*;
 use sargo::api::Gcnii;
@@ -16,7 +16,7 @@ use sargo::gcnii::link::Method;
 use sargo::gcnii::link_eval::{compare_typed, EvalOptions};
 use sargo::gcnii::link_train::{Encoder, LinkOptions};
 use sargo::gcnii::model::kind_named;
-use sargo::gcnii::train::{classify, TrainOptions};
+use sargo::gcnii::train::{classify, classify_measured, TrainOptions};
 use sargo::gcnii::users::{check_link_options, check_train_options, link_mode, JobState, UserModels};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -70,6 +70,7 @@ fn train_options(
     hidden: Option<usize>,
     depth: Option<usize>,
     seed: Option<u64>,
+    metrics: bool,
 ) -> Result<TrainOptions, String> {
     let d = TrainOptions::default();
     Ok(TrainOptions {
@@ -82,6 +83,7 @@ fn train_options(
         seed: seed.unwrap_or(d.seed),
         grad_stats: None,
         grad_map: None,
+        metrics,
     })
 }
 
@@ -144,30 +146,46 @@ impl Sargo {
         }
     }
 
-    /// Classifies a graph with the model of `user_id` (or the global one). `classes` overrides the class names of the model.
-    #[pyo3(signature = (graph, *, user_id=None, classes=None))]
-    fn infer(&self, py: Python<'_>, graph: &Graph, user_id: Option<String>, classes: Option<Vec<String>>) -> PyResult<Inference> {
+    /// Classifies a graph with the model of `user_id` (or the global one). `classes` overrides the class names of the model. With
+    /// `metrics=True` the result's `metrics` is a `RunMetrics` of the forward pass (counters, estimated FLOPs, time); without it nothing is
+    /// measured.
+    #[pyo3(signature = (graph, *, user_id=None, classes=None, metrics=false))]
+    fn infer(&self, py: Python<'_>, graph: &Graph, user_id: Option<String>, classes: Option<Vec<String>>, metrics: bool) -> PyResult<Inference> {
         let graph = Arc::clone(&graph.inner);
         py.allow_threads(|| {
             let model = self.gcnii.model(user_id.as_deref())?;
-            Ok(classify(model.model(), &graph, classes.as_deref().unwrap_or(model.classes())))
+            let classes = classes.as_deref().unwrap_or(model.classes());
+            Ok(if metrics {
+                classify_measured(model.model(), &graph, classes)
+            } else {
+                (classify(model.model(), &graph, classes), None)
+            })
         })
-        .map(Inference::new)
+        .map(|(inference, measured)| Inference::with_metrics(inference, measured))
         .map_err(|e| from_router(py, e))
     }
 
     /// The embedding of a graph (a float32 array of `hidden` values, the same length for every graph of the model), optionally scaled to
-    /// unit length.
-    #[pyo3(signature = (graph, *, user_id=None, normalize=false))]
-    fn embed<'py>(&self, py: Python<'py>, graph: &Graph, user_id: Option<String>, normalize: bool) -> PyResult<Bound<'py, PyArray1<f32>>> {
+    /// unit length. With `metrics=True` it returns `(embedding, RunMetrics or None)` instead of the array.
+    #[pyo3(signature = (graph, *, user_id=None, normalize=false, metrics=false))]
+    fn embed<'py>(&self, py: Python<'py>, graph: &Graph, user_id: Option<String>, normalize: bool, metrics: bool) -> PyResult<PyObject> {
         let graph = Arc::clone(&graph.inner);
-        let embedding = py
+        let (embedding, measured) = py
             .allow_threads(|| {
                 let model = self.gcnii.model(user_id.as_deref())?;
-                Ok(sargo::gcnii::embed::embed(model.model(), &graph, normalize))
+                Ok(if metrics {
+                    sargo::gcnii::embed::embed_measured(model.model(), &graph, normalize)
+                } else {
+                    (sargo::gcnii::embed::embed(model.model(), &graph, normalize), None)
+                })
             })
             .map_err(|e| from_router(py, e))?;
-        Ok(embedding.to_pyarray(py))
+        let array = embedding.to_pyarray(py);
+        if metrics {
+            Ok((array, measured.map(RunMetrics::new)).into_pyobject(py)?.into_any().unbind())
+        } else {
+            Ok(array.into_any().unbind())
+        }
     }
 
     /// Scores a new node (`node`, default: no name, no type, no known neighbours) against every node of the graph, best first (the best
@@ -225,7 +243,7 @@ impl Sargo {
     /// Starts training the classifier of `user_id` in the background and returns the running `Job`; a finished model replaces the user's
     /// previous one. `labels` is one class name per graph; `validation` / `validation_labels` are graphs the model is not trained on, scored
     /// at the end. With `wait=True` it returns when the training ends (the finished `Job`; raises `TrainingFailed` if it failed).
-    #[pyo3(signature = (user_id, graphs, labels, *, validation=None, validation_labels=None, model=None, epochs=None, lr=None, batch=None, hidden=None, depth=None, seed=None, wait=false))]
+    #[pyo3(signature = (user_id, graphs, labels, *, validation=None, validation_labels=None, model=None, epochs=None, lr=None, batch=None, hidden=None, depth=None, seed=None, metrics=false, wait=false))]
     #[allow(clippy::too_many_arguments)]
     fn train(
         &self,
@@ -242,10 +260,11 @@ impl Sargo {
         hidden: Option<usize>,
         depth: Option<usize>,
         seed: Option<u64>,
+        metrics: bool,
         wait: bool,
     ) -> PyResult<Job> {
         let users = Arc::clone(self.users(py)?);
-        let opts = train_options(model, epochs, lr, batch, hidden, depth, seed).map_err(|e| bad_request(py, &e))?;
+        let opts = train_options(model, epochs, lr, batch, hidden, depth, seed, metrics).map_err(|e| bad_request(py, &e))?;
         check_train_options(&opts).map_err(|e| from_user(py, e))?;
         let train = labelled(&graphs, Some(labels), "graphs").map_err(|e| bad_request(py, &e))?;
         let val = labelled(&validation.unwrap_or_default(), validation_labels, "validation")
@@ -261,7 +280,7 @@ impl Sargo {
     /// are only needed with `class_weight` > 0. `encoder` is "frozen" (the default when starting from the user's model: it keeps classifying
     /// as before and gets a head) or "train"; `init` (start from the user's current model) defaults to True for a frozen encoder, else False.
     /// `holdout` is the fraction of the edges of a graph taken out as positive pairs each epoch. See `train` for the rest.
-    #[pyo3(signature = (user_id, graphs, *, labels=None, validation=None, validation_labels=None, model=None, epochs=None, lr=None, batch=None, hidden=None, depth=None, seed=None, holdout=0.2, encoder=None, class_weight=0.0, init=None, wait=false))]
+    #[pyo3(signature = (user_id, graphs, *, labels=None, validation=None, validation_labels=None, model=None, epochs=None, lr=None, batch=None, hidden=None, depth=None, seed=None, holdout=0.2, encoder=None, class_weight=0.0, init=None, metrics=false, wait=false))]
     #[allow(clippy::too_many_arguments)]
     fn train_link(
         &self,
@@ -282,10 +301,11 @@ impl Sargo {
         encoder: Option<&str>,
         class_weight: f32,
         init: Option<bool>,
+        metrics: bool,
         wait: bool,
     ) -> PyResult<Job> {
         let users = Arc::clone(self.users(py)?);
-        let base = train_options(model, epochs, lr, batch, hidden, depth, seed).map_err(|e| bad_request(py, &e))?;
+        let base = train_options(model, epochs, lr, batch, hidden, depth, seed, metrics).map_err(|e| bad_request(py, &e))?;
         let encoder = encoder.map(Encoder::parse).transpose().map_err(|e| bad_request(py, &e))?;
         let (encoder, from_current) = link_mode(encoder, init, class_weight).map_err(|e| from_user(py, e))?;
         let opts = LinkOptions {
@@ -299,6 +319,7 @@ impl Sargo {
             holdout,
             encoder,
             class_weight,
+            metrics: base.metrics,
         };
         check_link_options(&opts).map_err(|e| from_user(py, e))?;
         let default_class = if class_weight > 0.0 { None } else { Some("_") };
@@ -355,7 +376,7 @@ impl Sargo {
     /// the ontology nodes, the edges between them the grounding). Each epoch the grounding of every graph is hidden from the encoder and is
     /// what the link head and the encoder learn to predict (`train_link` with an encoder that trains, from scratch). `validation` graphs are
     /// scored at the end (`Job.val_link_eval` is the node-prediction score: use `enrich_eval` for the enrichment one). See `train` for the rest.
-    #[pyo3(signature = (user_id, graphs, *, validation=None, model=None, epochs=None, lr=None, batch=None, hidden=None, depth=None, seed=None, wait=false))]
+    #[pyo3(signature = (user_id, graphs, *, validation=None, model=None, epochs=None, lr=None, batch=None, hidden=None, depth=None, seed=None, metrics=false, wait=false))]
     #[allow(clippy::too_many_arguments)]
     fn train_enrich(
         &self,
@@ -370,10 +391,11 @@ impl Sargo {
         hidden: Option<usize>,
         depth: Option<usize>,
         seed: Option<u64>,
+        metrics: bool,
         wait: bool,
     ) -> PyResult<Job> {
         let users = Arc::clone(self.users(py)?);
-        let base = train_options(model, epochs, lr, batch, hidden, depth, seed).map_err(|e| bad_request(py, &e))?;
+        let base = train_options(model, epochs, lr, batch, hidden, depth, seed, metrics).map_err(|e| bad_request(py, &e))?;
         let opts = LinkOptions {
             epochs: base.epochs,
             lr: base.lr,
@@ -385,6 +407,7 @@ impl Sargo {
             holdout: 0.2,
             encoder: Encoder::Train,
             class_weight: 0.0,
+            metrics: base.metrics,
         };
         check_link_options(&opts).map_err(|e| from_user(py, e))?;
         let validation = validation.unwrap_or_default();

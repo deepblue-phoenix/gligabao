@@ -25,7 +25,7 @@ use super::graph::Graph;
 use super::math::{Permute, Rng};
 use super::model::{add_grads, GcniiStar, Grads, ModelConfig};
 use super::train::TrainControl;
-use super::engine::Kind;
+use super::engine::{merge_opt, Kind, Metrics};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +60,8 @@ pub struct LinkOptions {
     pub encoder: Encoder,
     /// Weight of the classification loss when the encoder is trained (0 = none).
     pub class_weight: f32,
+    /// Measure the passes (`engine::Metrics`), summed in `TrainControl::metrics`.
+    pub metrics: bool,
 }
 
 /// Positive and negative node pairs `(u, v, label)` of one graph, and the graph the encoder sees (without the positives).
@@ -138,18 +140,21 @@ pub struct LinkGrads {
     pub pairs: usize,
     pub head: Vec<f32>,
     pub encoder: Option<Grads>,
+    /// The metrics of the pass, if measured (`None` for GATII*).
+    pub metrics: Option<Metrics>,
 }
 
 /// Forward and backward of the link loss of one example, every gradient multiplied by `scale` (1 / graphs of the batch). The maths is
 /// `graph_core::Workspace::link_grads`.
-pub fn link_grads(model: &GcniiStar, ex: &LinkExample, with_encoder: bool, scale: f32) -> Result<LinkGrads, String> {
-    let (loss, correct, head, encoder) = model.link_grads(&ex.graph, &ex.x, &ex.pairs, with_encoder, scale)?;
+pub fn link_grads(model: &GcniiStar, ex: &LinkExample, with_encoder: bool, scale: f32, measure: bool) -> Result<LinkGrads, String> {
+    let (loss, correct, head, encoder, metrics) = model.link_grads(&ex.graph, &ex.x, &ex.pairs, with_encoder, scale, measure)?;
     Ok(LinkGrads {
         loss,
         correct,
         pairs: ex.pairs.len(),
         head,
         encoder,
+        metrics,
     })
 }
 
@@ -227,7 +232,7 @@ pub fn train_link(
                     .iter()
                     .filter_map(|&i| {
                         let example = make_example(&model, &samples[i].graph, opts.holdout, &mut Rng::new(seed ^ (i as u64 + 1) * 7919))?;
-                        Some(link_grads(&model, &example, with_encoder, scale).map(|g| (i, g)))
+                        Some(link_grads(&model, &example, with_encoder, scale, opts.metrics).map(|g| (i, g)))
                     })
                     .collect::<Result<Vec<_>, String>>()?
                     .into_iter()
@@ -235,7 +240,9 @@ pub fn train_link(
                         if with_encoder && opts.class_weight > 0.0 {
                             let s = &samples[i];
                             let x = model.vocab.initial_matrix(&s.graph);
-                            let class = model.example_grads(&s.graph, &x, s.label, chunk.len(), false).grads;
+                            let ex = model.example_grads_with(&s.graph, &x, s.label, chunk.len(), false, opts.metrics);
+                            g.metrics = merge_opt(g.metrics, ex.metrics);
+                            let class = ex.grads;
                             let weighted: Grads = class.into_iter().map(|t| t.into_iter().map(|v| v * opts.class_weight).collect()).collect();
                             g.encoder = g.encoder.take().map(|e| add_grads(e, &weighted));
                         }
@@ -244,6 +251,9 @@ pub fn train_link(
                     .collect();
                 if grads.is_empty() {
                     return Ok((model, loss, correct, pairs));
+                }
+                if let Some(c) = ctl {
+                    c.add_metrics(grads.iter().fold(None, |acc, g| merge_opt(acc, g.metrics)));
                 }
                 let batch_loss: f32 = grads.iter().map(|g| g.loss).sum();
                 let batch_correct: usize = grads.iter().map(|g| g.correct).sum();
@@ -296,6 +306,7 @@ mod tests {
             holdout: 0.3,
             encoder,
             class_weight,
+            metrics: false,
         }
     }
 
@@ -333,8 +344,8 @@ mod tests {
         let (m, g, _) = setup();
         let m = m.with_new_link_head(&mut Rng::new(9));
         let ex = make_example(&m, &g, 0.3, &mut Rng::new(2)).unwrap();
-        let grads = link_grads(&m, &ex, true, 1.0).unwrap();
-        let loss = |m: &GcniiStar| link_grads(m, &ex, false, 1.0).unwrap().loss;
+        let grads = link_grads(&m, &ex, true, 1.0, false).unwrap();
+        let loss = |m: &GcniiStar| link_grads(m, &ex, false, 1.0, false).unwrap().loss;
         let eps = 1e-3;
         let head = grads.head.clone();
         for i in 0..head.len() {
@@ -400,5 +411,22 @@ mod tests {
         let ctl = TrainControl::default();
         ctl.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         assert!(train_link(&s, &classes, None, &opts(Encoder::Train, 0.0), Some(&ctl)).unwrap().is_none());
+    }
+
+    #[test]
+    fn link_training_with_metrics_counts_the_graphs() {
+        let o = LinkOptions { epochs: 2, metrics: true, ..opts(Encoder::Train, 1.0) };
+        let samples = samples();
+        let classes = vec!["a".to_string(), "b".to_string()];
+        let ctl = TrainControl::default();
+        train_link(&samples, &classes, None, &o, Some(&ctl)).unwrap().unwrap();
+        let c: std::collections::HashMap<_, _> = ctl.metrics().unwrap().counters().into_iter().collect();
+        // per graph and epoch: the link pass (encode + backward) and, with class_weight, the classification example (the same again)
+        let n = (2 * samples.len()) as f64;
+        assert_eq!((c["encode_calls"], c["backward_calls"], c["examples"]), (2.0 * n, 2.0 * n, n));
+        assert!(ctl.metrics().unwrap().grads().iter().any(|(name, g)| *name == "head" && g.count > 0));
+        let off = TrainControl::default();
+        train_link(&samples, &classes, None, &LinkOptions { metrics: false, ..o }, Some(&off)).unwrap();
+        assert_eq!(off.metrics(), None);
     }
 }

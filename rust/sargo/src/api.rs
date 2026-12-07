@@ -123,6 +123,7 @@ impl Default for TrainOptions {
             seed: default_seed(),
             grad_stats: None,
             grad_map: None,
+            metrics: false,
         }
     }
 }
@@ -142,6 +143,7 @@ impl Default for LinkOptions {
             holdout: 0.2,
             encoder: Encoder::Frozen,
             class_weight: 0.0,
+            metrics: false,
         }
     }
 }

@@ -18,7 +18,7 @@ use super::link_train::{train_link, Encoder, LinkOptions};
 use super::model::{kind_of_request, GcniiStar, DEFAULT_DEPTH, DEFAULT_HIDDEN};
 use super::train::{evaluate, train_with, TrainControl, TrainOptions};
 use super::weights;
-use super::engine::Kind;
+use super::engine::{Kind, Metrics};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
@@ -104,6 +104,7 @@ pub fn options_from_value(doc: &Value) -> Result<TrainOptions, UserError> {
         seed: uint("seed", now_unix(), 0)?,
         grad_stats: None,
         grad_map: None,
+        metrics: false,
     })
 }
 
@@ -223,6 +224,9 @@ pub struct Job {
     pub error: Option<String>,
     /// The numbers of a `Done` job.
     pub outcome: Option<Outcome>,
+    /// The metrics of the training passes (counters, estimated FLOPs, time, gradient statistics), if it was started to measure
+    /// (`TrainOptions::metrics`, `LinkOptions::metrics`). Live while running, final when over (also for a cancelled or failed job).
+    pub metrics: Option<Metrics>,
 }
 
 impl Job {
@@ -390,6 +394,7 @@ pub fn check_link_options(opts: &LinkOptions) -> Result<(), UserError> {
         seed: opts.seed,
         grad_stats: None,
         grad_map: None,
+        metrics: false,
     })?;
     if !(opts.holdout > 0.0 && opts.holdout < 1.0) {
         return Err((400, "holdout must be a number between 0 and 1".to_string()));
@@ -458,6 +463,7 @@ pub fn link_options_from_value(doc: &Value) -> Result<(LinkOptions, bool), UserE
             holdout: holdout as f32,
             encoder,
             class_weight: class_weight as f32,
+            metrics: false,
         },
         init,
     ))
@@ -540,8 +546,12 @@ impl UserModels {
     pub fn train_status(&self, user_id: &str) -> Result<TrainStatus, UserError> {
         check_user_id(user_id)?;
         let trained = self.user_dir(user_id).join(WEIGHTS_FILE).is_file();
-        let job = locked(&self.jobs).get(user_id).cloned();
         let controls = locked(&self.controls).get(user_id).cloned();
+        // a running job shows the metrics so far
+        let job = locked(&self.jobs).get(user_id).cloned().map(|j| match (&controls, j.state) {
+            (Some(ctl), JobState::Running) => Job { metrics: ctl.metrics(), ..j },
+            _ => j,
+        });
         let running = job.as_ref().is_some_and(|j| j.state == JobState::Running);
         let (epoch, epoch_loss) = match (&controls, running) {
             (Some(ctl), true) => {
@@ -600,6 +610,7 @@ impl UserModels {
             finished_unix: None,
             error: None,
             outcome: None,
+            metrics: None,
         };
         self.launch(user_id, job, move |dir, ctl| run_training(dir, &samples, &val_samples, classes, &opts, ctl))
     }
@@ -655,6 +666,7 @@ impl UserModels {
             finished_unix: None,
             error: None,
             outcome: None,
+            metrics: None,
         };
         self.launch(user_id, job, move |dir, ctl| {
             run_link_training(dir, &samples, &val_samples, classes, &opts, init, ctl)
@@ -679,7 +691,7 @@ impl UserModels {
         let (this, user, dir) = (Arc::clone(self), user_id.to_string(), self.user_dir(user_id));
         std::thread::spawn(move || {
             let outcome = catch_unwind(AssertUnwindSafe(|| work(&dir, &ctl))).unwrap_or_else(|_| Err("training panicked".to_string()));
-            this.finish(&user, running, outcome);
+            this.finish(&user, running, outcome, ctl.metrics());
         });
         Ok(job)
     }
@@ -702,8 +714,9 @@ impl UserModels {
     }
 
     /// Records the outcome of a training: swaps in the new model and updates the job.
-    fn finish(&self, user_id: &str, job: Job, outcome: Result<Trained, String>) {
+    fn finish(&self, user_id: &str, job: Job, outcome: Result<Trained, String>, metrics: Option<Metrics>) {
         let finished_unix = Some(now_unix());
+        let job = Job { metrics, ..job };
         let finished = match outcome {
             Ok((model, outcome)) => {
                 let mtime = weights_mtime(&self.user_dir(user_id));
@@ -776,6 +789,24 @@ mod tests {
         assert_eq!(status["job"]["status"], "cancelled", "{status}");
         assert_eq!(status["trained"], false, "a cancelled training saves nothing");
         assert_eq!(models.cancel("alice").unwrap_err().0, 409, "it is over");
+    }
+
+    #[test]
+    fn a_measuring_training_has_metrics_on_its_job() {
+        let dir = std::env::temp_dir().join(format!("sargo_gcnii_metrics_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let models = Arc::new(UserModels::new(&dir).unwrap());
+        let opts = TrainOptions { metrics: true, ..options_from_value(&json!({"epochs": 3, "hidden": 4, "depth": 2, "seed": 1})).unwrap() };
+        models.start("alice", &docs(), &[], opts).unwrap();
+        wait_done(&models, "alice");
+        let job = models.train_status("alice").unwrap().job.unwrap();
+        let c: std::collections::HashMap<_, _> = job.metrics.expect("measured").counters().into_iter().collect();
+        assert_eq!(c["examples"], (3 * docs().len()) as f64);
+        let opts = options_from_value(&json!({"epochs": 1, "hidden": 4, "depth": 2, "seed": 1})).unwrap();
+        models.start("bob", &docs(), &[], opts).unwrap();
+        wait_done(&models, "bob");
+        assert_eq!(models.train_status("bob").unwrap().job.unwrap().metrics, None);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

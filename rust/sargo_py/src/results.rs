@@ -4,26 +4,105 @@ use numpy::{PyArray1, ToPyArray};
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use sargo::gcnii::engine::Metrics as CoreMetrics;
 use sargo::gcnii::link as core_link;
 use sargo::gcnii::link_eval as core_eval;
 use sargo::gcnii::train::Inference as CoreInference;
 use sargo::gcnii::users as core_users;
+
+/// What a call measured, when it was asked to (`metrics=True`): `model` ("gcnii" or "graphgps"; GATII* has no metrics yet, so `metrics` is None),
+/// `counters` (dict name -> number: calls, nodes, edges, layers, estimated `forward_flops` / `backward_flops`, `encode_ns` / `backward_ns`, and for
+/// training examples `examples`, `correct`, `loss_sum`) and `grads` (dict tensor group -> dict of `count`, `mean`, `l2`, `rms`, `max_abs`,
+/// `non_finite`; empty for an inference, there is no backward pass). The FLOPs are estimates from the shapes, not measured.
+#[pyclass(frozen, module = "gligabao_sargo")]
+#[derive(Clone)]
+pub struct RunMetrics {
+    inner: CoreMetrics,
+}
+
+impl RunMetrics {
+    pub fn new(inner: CoreMetrics) -> RunMetrics {
+        RunMetrics { inner }
+    }
+}
+
+#[pymethods]
+impl RunMetrics {
+    #[getter]
+    fn model(&self) -> &'static str {
+        self.inner.model()
+    }
+
+    #[getter]
+    fn counters<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let d = PyDict::new(py);
+        self.inner.counters().into_iter().try_for_each(|(k, v)| d.set_item(k, v))?;
+        Ok(d)
+    }
+
+    #[getter]
+    fn grads<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let d = PyDict::new(py);
+        self.inner
+            .grads()
+            .into_iter()
+            .filter(|(_, g)| g.count + g.non_finite > 0)
+            .try_for_each(|(name, g)| {
+                let s = PyDict::new(py);
+                s.set_item("count", g.count)?;
+                s.set_item("mean", g.mean())?;
+                s.set_item("l2", g.l2())?;
+                s.set_item("rms", g.rms())?;
+                s.set_item("max_abs", g.max_abs)?;
+                s.set_item("non_finite", g.non_finite)?;
+                d.set_item(name, s)
+            })?;
+        Ok(d)
+    }
+
+    /// `{"model", "counters", "grads"}`.
+    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let d = PyDict::new(py);
+        d.set_item("model", self.model())?;
+        d.set_item("counters", self.counters(py)?)?;
+        d.set_item("grads", self.grads(py)?)?;
+        Ok(d)
+    }
+
+    fn __repr__(&self) -> String {
+        let c = self.inner.counters();
+        let get = |k: &str| c.iter().find(|(n, _)| *n == k).map_or(0.0, |(_, v)| *v);
+        format!("RunMetrics(model={:?}, forward_flops={}, encode_ns={})", self.model(), get("forward_flops"), get("encode_ns"))
+    }
+}
 
 /// The class of a graph: `class_name`, `class_index`, `logits` and `probs` (float32 arrays, in class order), `classes` (the names), `nodes`
 /// and `edges` of the graph. `probabilities` is the dict class name -> probability.
 #[pyclass(frozen, module = "gligabao_sargo")]
 pub struct Inference {
     inner: CoreInference,
+    metrics: Option<RunMetrics>,
 }
 
 impl Inference {
     pub fn new(inner: CoreInference) -> Inference {
-        Inference { inner }
+        Inference { inner, metrics: None }
+    }
+
+    /// With the metrics of the pass (`Sargo.infer(..., metrics=True)`).
+    pub fn with_metrics(inner: CoreInference, metrics: Option<CoreMetrics>) -> Inference {
+        Inference { inner, metrics: metrics.map(RunMetrics::new) }
     }
 }
 
 #[pymethods]
 impl Inference {
+    /// The `RunMetrics` of the call, if it was made with `metrics=True` (and the model has metrics), else None.
+    #[getter]
+    fn metrics(&self) -> Option<RunMetrics> {
+        self.metrics.clone()
+    }
+
     #[getter]
     fn class_name(&self) -> String {
         self.inner.class.clone()
@@ -254,6 +333,8 @@ pub struct Job {
     pub link_eval: Option<LinkEval>,
     pub val_link_eval: Option<LinkEval>,
     pub link_eval_error: Option<String>,
+    /// The `RunMetrics` of the training passes if it was started with `metrics=True` (live while running), else None.
+    pub metrics: Option<RunMetrics>,
 }
 
 #[pymethods]
@@ -302,6 +383,7 @@ pub fn job(j: &core_users::Job) -> Job {
         link_eval: le,
         val_link_eval: val_le,
         link_eval_error: le_error,
+        metrics: j.metrics.map(RunMetrics::new),
     }
 }
 

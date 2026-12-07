@@ -25,7 +25,7 @@ fn doc(i: usize) -> Value {
 }
 
 fn options(kind: Kind) -> TrainOptions {
-    TrainOptions { epochs: 150, lr: 0.05, batch: 8, hidden: 8, depth: 3, kind, seed: 11, grad_stats: None, grad_map: None }
+    TrainOptions { epochs: 150, lr: 0.05, batch: 8, hidden: 8, depth: 3, kind, seed: 11, grad_stats: None, grad_map: None, metrics: false }
 }
 
 fn dataset_file(name: &str) -> std::path::PathBuf {
@@ -108,6 +108,7 @@ fn link_head_on_the_100_graphs_with_attention() {
         holdout: 0.3,
         encoder: Encoder::Train,
         class_weight: 1.0,
+        metrics: false,
     };
     let model = train_link(&train_set, &classes, None, &opts, None).unwrap().unwrap();
     assert!(model.link.is_some() && model.cfg.kind == Kind::Gatii);

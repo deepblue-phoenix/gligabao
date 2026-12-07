@@ -111,3 +111,5 @@ For the constraints, why they are there and a step by step guide to embedding it
 ## How sargo uses it
 
 `rust/sargo/src/gcnii/model.rs` is the `Vec` side of the crate (it picks the model from `ModelConfig::kind` and calls the matching module): it makes the CSR of a graph (`Graph::rows`), flattens the parameters, makes a work buffer of `workspace_len`, calls the core and gives the results back as `Vec`s (`GcniiStar::logits`, `embed`, `node_embeddings`, `example_grads`, `link_grads`, `sgd_step`). The weights file keeps the layout of the flat parameters, so a file trained by sargo can be loaded by an embedded program with the same `Dims`.
+
+Metrics (counters, estimated FLOPs, time, gradient statistics; opt-in, never in a loop): see [metrics.md](metrics.md).

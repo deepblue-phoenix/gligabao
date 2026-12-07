@@ -9,6 +9,8 @@ use crate::common::input::{Gradients, Input, LinkGradients, LinkTask};
 use crate::common::layer;
 use crate::common::link;
 use crate::common::math::{beta, ALPHA};
+use crate::common::metrics::{since, tick, Clock};
+use super::Metrics;
 
 /// How the work buffer is divided, in floats.
 struct Sizes {
@@ -74,6 +76,8 @@ pub struct Workspace<'a> {
     pub(crate) dh0: &'a mut [f32],
     pub(crate) dlogits: &'a mut [f32],
     pub(crate) dpooled: &'a mut [f32],
+    pub(crate) metrics: Option<Metrics>,
+    pub(crate) clock: Option<Clock>,
 }
 
 impl<'a> Workspace<'a> {
@@ -100,7 +104,21 @@ impl<'a> Workspace<'a> {
             dh0: take(b, s.dh0),
             dlogits: take(b, s.dlogits),
             dpooled: take(b, s.dpooled),
+            metrics: None,
+            clock: None,
         })
+    }
+
+    /// Turns the metrics on (a fresh `Metrics`) for the passes that follow. With a `clock` the passes are also timed, with its two calls
+    /// at the start and the end of `encode` and `backward_encoder`; without one there is no timing.
+    pub fn enable_metrics(&mut self, clock: Option<Clock>) {
+        self.metrics = Some(Metrics::default());
+        self.clock = clock;
+    }
+
+    /// What was recorded since `enable_metrics`; `None` if the metrics are off.
+    pub fn metrics(&self) -> Option<&Metrics> {
+        self.metrics.as_ref()
     }
 
     fn hslot(&self, l: usize) -> usize {
@@ -156,6 +174,7 @@ impl<'a> Workspace<'a> {
         let Input { params: p, graph, x } = input;
         let g = &graph;
         self.check(p, g, x)?;
+        let t0 = tick(self.metrics.is_some(), self.clock);
         let (d, n) = (self.d, self.n);
         let (hidden, fin) = (d.hidden, d.in_features);
         let hn = hidden * n;
@@ -173,6 +192,7 @@ impl<'a> Workspace<'a> {
             layer::transform(a, h0, &p[d.w1(l)], &p[d.w2(l)], beta(l), hidden, n, o);
         }
         layer::pool(&self.h[self.hslot(d.depth) * hn..], hidden, n, self.pooled);
+        self.metrics = self.metrics.map(|m| m.after_encode(&d, n, self.nnz, since(self.clock, t0)));
         Ok(())
     }
 
@@ -181,6 +201,7 @@ impl<'a> Workspace<'a> {
         self.encode(input)?;
         let (d, p) = (self.d, input.params);
         d.cls_head().forward(p, self.pooled, self.logits);
+        self.metrics = self.metrics.map(|m| m.after_head(&d));
         Ok(())
     }
 
@@ -201,6 +222,7 @@ impl<'a> Workspace<'a> {
         let (loss, correct) = layer::classify_backward(self.logits, label, scale, self.dlogits);
         d.cls_head().backward(p, self.pooled, self.dlogits, out.params, self.dpooled);
         layer::unpool(self.dpooled, d.hidden, n, self.dh);
+        self.metrics = self.metrics.map(|m| m.after_head_grads(&d, out.params).after_example(loss, correct));
         self.backward_encoder(input, out)?;
         Ok((loss, correct))
     }
@@ -220,6 +242,7 @@ impl<'a> Workspace<'a> {
         if grads.len() != p.len() || probes.as_ref().is_some_and(|pr| pr.len() != (d.depth + 1) * hn) {
             return Err(Error::Shape);
         }
+        let t0 = tick(self.metrics.is_some(), self.clock);
         let Workspace { h, a, dh, dz, da, dh0, .. } = self;
         dh0.fill(0.0);
         // LAYERS, last to first. `dh` is the gradient of the chain path, `dh0` collects the gradient of H0 from the residual paths.
@@ -238,6 +261,7 @@ impl<'a> Workspace<'a> {
         layer::merge_h0(dh, dh0, &h[..hn], probes.as_deref_mut().map(|pr| &mut pr[..hn]));
         // INPUT PROJECTION: db0 = Σ_nodes dZ0, dW0 = dZ0 Xᵀ
         layer::project_input_backward(dh, x, fin, hidden, n, grads, d.w0(), d.b0());
+        self.metrics = self.metrics.map(|m| m.after_backward(&d, n, self.nnz, grads, since(self.clock, t0)));
         Ok(())
     }
 
@@ -259,6 +283,7 @@ impl<'a> Workspace<'a> {
         let Workspace { h, dh, dz, da, d, .. } = &mut *self;
         let raw = &h[d.depth * hn..(d.depth + 1) * hn];
         let r = link::loss_and_grads(head, raw, hidden, n, pairs, scale, dz, da, dh, head_grads);
+        self.metrics = self.metrics.map(|m| m.after_link_head(head_grads));
         if let Some(grads) = encoder {
             self.backward_encoder(input, Gradients { params: grads, probes: None })?;
         }

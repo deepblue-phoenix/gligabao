@@ -235,6 +235,7 @@ mod tests {
                 holdout: 0.3,
                 encoder: Encoder::Train,
                 class_weight: 0.0,
+                metrics: false,
             };
             let trained = train_link(&train, &["_".to_string()], None, &opts, None).unwrap().unwrap();
             let metrics = evaluate(&trained, &unseen).unwrap();

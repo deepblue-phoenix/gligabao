@@ -2,6 +2,7 @@
 //! classification head, the mean over the nodes of H_depth: `hidden` floats, the same length for graphs of any size.
 
 use super::dataset::Sample;
+use super::engine::Metrics;
 use super::model::GcniiStar;
 use std::fs;
 use std::io::Write;
@@ -25,6 +26,12 @@ pub fn embed(model: &GcniiStar, graph: &super::graph::Graph, normalize: bool) ->
     } else {
         e
     }
+}
+
+/// `embed`, and the metrics of the forward pass (`None` for GATII*).
+pub fn embed_measured(model: &GcniiStar, graph: &super::graph::Graph, normalize: bool) -> (Vec<f32>, Option<Metrics>) {
+    let (e, metrics) = model.embed_measured(graph);
+    (if normalize { l2_normalize(&e) } else { e }, metrics)
 }
 
 /// One line of the export: the graph file, its class (when known), its node names and its embedding.

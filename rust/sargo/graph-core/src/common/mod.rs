@@ -7,6 +7,7 @@
 //!   link              the link head and the cosine scorer, and the link loss on embeddings
 //!   enrich            the enrichment task: link prediction on the pairs of a concept graph and an ontology (examples, scoring)
 //!   layer             the parts of GCNII* that GATII* and GraphGPS also use (kernels of the layer, the pooling and `ClsHead`, the classification head)
+//!   metrics           the clock type and the gradient statistics the models' metrics use
 //!   buf, ffi          carving a work buffer; what the C ABIs share
 //!
 //! Rule: a change here changes all three models. Anything only one model needs lives in that model's directory, even when another model
@@ -22,6 +23,7 @@ pub mod input;
 pub mod layer;
 pub mod link;
 pub mod math;
+pub mod metrics;
 pub mod rng;
 #[cfg(test)]
 pub mod test_support;

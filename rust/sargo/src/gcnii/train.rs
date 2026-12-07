@@ -11,7 +11,7 @@ use super::graph::Graph;
 use super::metrics::{GradMap, GradStats, ProbeStats};
 use super::math::{argmax, cross_entropy, softmax, Permute, Rng};
 use super::model::{add_grads, GcniiStar, ModelConfig};
-use super::engine::Kind;
+use super::engine::{merge_opt, Kind, Metrics};
 use serde_json::json;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
@@ -27,6 +27,7 @@ pub struct TrainControl {
     // in-memory queue of the mean training loss of every finished epoch: the training thread only pushes (an unbounded channel never
     // blocks the sender), the watchers drain it into `seen` when they ask, so training never waits for a consumer
     queue: Sender<f32>,
+    metrics: Mutex<Option<Metrics>>, // the metrics of the passes so far, if the training measures (`TrainOptions::metrics`)
     drain: Mutex<(Receiver<f32>, Vec<f32>)>, // (the queue's receiving end, the losses drained so far: index = epoch - 1)
 }
 
@@ -38,6 +39,7 @@ impl Default for TrainControl {
             epoch: AtomicUsize::new(0),
             loss_bits: AtomicU32::new(0),
             queue,
+            metrics: Mutex::new(None),
             drain: Mutex::new((rx, Vec::new())),
         }
     }
@@ -57,6 +59,15 @@ impl TrainControl {
         let (rx, seen) = &mut *guard;
         seen.extend(rx.try_iter());
         seen.clone()
+    }
+    /// Adds the metrics of a batch (once per batch, never per element).
+    pub fn add_metrics(&self, m: Option<Metrics>) {
+        let mut guard = self.metrics.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = merge_opt(*guard, m);
+    }
+    /// The metrics of the passes so far (`None` if the training does not measure).
+    pub fn metrics(&self) -> Option<Metrics> {
+        *self.metrics.lock().unwrap_or_else(|e| e.into_inner())
     }
     pub fn report(&self, epoch: usize, loss: f32) {
         let _ = self.queue.send(loss); // never blocks; the receiver lives as long as this struct
@@ -78,6 +89,8 @@ pub struct TrainOptions {
     pub grad_stats: Option<usize>,
     /// `--grad-map K`: one `@gradmap` line per K steps (None = off).
     pub grad_map: Option<usize>,
+    /// Measure the passes (`engine::Metrics`: counters, estimated FLOPs, time, gradient statistics), summed in `TrainControl::metrics`.
+    pub metrics: bool,
 }
 
 /// The opt-in gradient metrics of a run (see `metrics.rs`); each update returns the next value and prints the
@@ -178,17 +191,21 @@ fn featured<'a>(samples: &'a [Sample], vocab: &TypeVocab) -> Vec<Featured<'a>> {
 }
 
 /// One optimizer step over a batch: returns the next model, the summed loss, the number correct and the monitor.
-fn train_batch(model: GcniiStar, batch: &[&Featured], lr: f32, monitor: Monitor) -> (GcniiStar, f32, usize, Monitor) {
+/// With `measure` the passes are measured and their metrics added to `ctl`.
+fn train_batch(model: GcniiStar, batch: &[&Featured], lr: f32, monitor: Monitor, measure: bool, ctl: Option<&TrainControl>) -> (GcniiStar, f32, usize, Monitor) {
     let with_probes = monitor.enabled();
     let results: Vec<_> = batch
         .iter()
-        .map(|f| model.example_grads(&f.sample.graph, &f.x, f.sample.label, batch.len(), with_probes))
+        .map(|f| model.example_grads_with(&f.sample.graph, &f.x, f.sample.label, batch.len(), with_probes, measure))
         .collect();
     let hidden = model.cfg.hidden;
     let probes = results
         .iter()
         .map(|r| ProbeStats::of(&r.probes, hidden))
         .fold(ProbeStats::default(), |acc, p| acc.merge(&p));
+    if let Some(c) = ctl {
+        c.add_metrics(results.iter().fold(None, |acc, r| merge_opt(acc, r.metrics)));
+    }
     let loss: f32 = results.iter().map(|r| r.loss).sum();
     let correct = results.iter().filter(|r| r.correct).count();
     let grads = results
@@ -243,7 +260,7 @@ pub fn train_with(
                     return (model, loss, correct, monitor);
                 }
                 let items: Vec<&Featured> = chunk.iter().map(|&i| &data[i]).collect();
-                let (next, batch_loss, batch_correct, monitor) = train_batch(model, &items, opts.lr, monitor);
+                let (next, batch_loss, batch_correct, monitor) = train_batch(model, &items, opts.lr, monitor, opts.metrics, ctl);
                 (next, loss + batch_loss, correct + batch_correct, monitor)
             },
         );
@@ -325,7 +342,16 @@ impl Inference {
 
 /// Runs the model on one graph (typed result, see `Inference`).
 pub fn classify(model: &GcniiStar, graph: &Graph, classes: &[String]) -> Inference {
-    let logits = model.logits(graph, &model.vocab.initial_matrix(graph));
+    inference(model.logits(graph, &model.vocab.initial_matrix(graph)), graph, classes)
+}
+
+/// `classify`, and the metrics of the forward pass (`None` for GATII*).
+pub fn classify_measured(model: &GcniiStar, graph: &Graph, classes: &[String]) -> (Inference, Option<Metrics>) {
+    let (logits, metrics) = model.logits_measured(graph, &model.vocab.initial_matrix(graph));
+    (inference(logits, graph, classes), metrics)
+}
+
+fn inference(logits: Vec<f32>, graph: &Graph, classes: &[String]) -> Inference {
     let probs = softmax(&logits);
     let best = argmax(&logits);
     let name = |i: usize| classes.get(i).cloned().unwrap_or_else(|| i.to_string());
@@ -380,6 +406,7 @@ mod tests {
             seed: 7,
             grad_stats: None,
             grad_map: None,
+            metrics: false,
         };
         let model = train(&data, &classes, &opts);
         assert_eq!(model.cfg.kind, Kind::GraphGps);
@@ -403,6 +430,7 @@ mod tests {
             seed: 7,
             grad_stats: None,
             grad_map: None,
+            metrics: false,
         };
         let model = train(&data, &classes, &opts);
         assert_eq!(model.cfg.kind, Kind::Gatii);
@@ -426,6 +454,7 @@ mod tests {
             seed: 7,
             grad_stats: Some(2),
             grad_map: Some(3),
+            metrics: false,
         };
         let model = train(&data, &classes, &opts);
         let (acc, _) = evaluate(&model, &data).unwrap();
@@ -435,5 +464,49 @@ mod tests {
         let typed = classify(&model, &data[1].graph, &classes);
         assert_eq!((typed.class.as_str(), typed.index, typed.probabilities.len()), ("clique", 1, 2));
         assert_eq!(typed.to_value(), out, "the JSON is the typed result, serialised");
+    }
+
+    #[test]
+    fn classify_measured_is_classify_plus_metrics() {
+        use super::super::model::tests::setup_with;
+        let classes = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        for (kind, has) in [(Kind::Gcnii, true), (Kind::GraphGps, true), (Kind::Gatii, false)] {
+            let (m, g, _) = setup_with(kind);
+            let (typed, metrics) = classify_measured(&m, &g, &classes);
+            assert_eq!(typed, classify(&m, &g, &classes));
+            assert_eq!(metrics.is_some(), has);
+            if let Some(mt) = metrics {
+                let c: std::collections::HashMap<_, _> = mt.counters().into_iter().collect();
+                assert_eq!((c["encode_calls"], c["nodes"]), (1.0, g.n as f64));
+                assert!(c["forward_flops"] > 0.0 && c["encode_ns"] > 0.0);
+                assert_eq!(c["backward_calls"], 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn training_with_metrics_sums_the_passes_and_only_then() {
+        let (data, classes) = samples();
+        for kind in [Kind::Gcnii, Kind::GraphGps, Kind::Gatii] {
+            let run = |metrics: bool| {
+                let opts = TrainOptions { epochs: 2, lr: 0.05, batch: 4, hidden: 6, depth: 2, kind, seed: 7, grad_stats: None, grad_map: None, metrics };
+                let ctl = TrainControl::default();
+                let model = train_with(&data, &classes, &opts, Some(&ctl)).unwrap();
+                (model, ctl.metrics())
+            };
+            let (off, on) = (run(false), run(true));
+            assert_eq!(off.1, None);
+            assert_eq!(off.0.params, on.0.params, "measuring does not change the training");
+            if kind == Kind::Gatii {
+                assert_eq!(on.1, None);
+                continue;
+            }
+            let m = on.1.unwrap();
+            let c: std::collections::HashMap<_, _> = m.counters().into_iter().collect();
+            let n = (2 * data.len()) as f64;
+            assert_eq!((c["examples"], c["encode_calls"], c["backward_calls"]), (n, n, n));
+            assert!(c["forward_flops"] > 0.0 && c["backward_flops"] > 0.0 && c["encode_ns"] > 0.0 && c["backward_ns"] > 0.0);
+            assert!(m.grads().iter().all(|(_, g)| g.count > 0 && g.non_finite == 0));
+        }
     }
 }
