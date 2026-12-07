@@ -33,10 +33,45 @@ pub fn pool(h: &[f32], hidden: usize, n: usize, pooled: &mut [f32]) {
     }
 }
 
-/// logits = Wo · pooled + bo.
-pub fn head(wo: &[f32], bo: &[f32], pooled: &[f32], hidden: usize, classes: usize, logits: &mut [f32]) {
-    for c in 0..classes {
-        logits[c] = bo[c] + (0..hidden).map(|f| wo[c * hidden + f] * pooled[f]).sum::<f32>();
+/// Where the classification head (`wo` [classes][hidden], then `bo` [classes]) sits in a model's flat parameters (and in its gradients,
+/// which have the same layout). The kernels read the head from `params` through it, so no caller slices `wo` and `bo` by hand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClsHead {
+    pub hidden: usize,
+    pub classes: usize,
+    pub wo: Range<usize>,
+    pub bo: Range<usize>,
+}
+
+impl ClsHead {
+    /// The head whose `wo` starts at `start`; `bo` follows it.
+    pub fn at(start: usize, hidden: usize, classes: usize) -> ClsHead {
+        let wo = start..start + classes * hidden;
+        let bo = wo.end..wo.end + classes;
+        ClsHead { hidden, classes, wo, bo }
+    }
+
+    /// logits = Wo · pooled + bo.
+    pub fn forward(&self, params: &[f32], pooled: &[f32], logits: &mut [f32]) {
+        let (wo, bo) = (&params[self.wo.clone()], &params[self.bo.clone()]);
+        for c in 0..self.classes {
+            logits[c] = bo[c] + (0..self.hidden).map(|f| wo[c * self.hidden + f] * pooled[f]).sum::<f32>();
+        }
+    }
+
+    /// The head's gradients: dbo = dlogits into `grads[bo]`, dWo = dlogits ⊗ pooled into `grads[wo]`, dpooled = Woᵀ dlogits.
+    pub fn backward(&self, params: &[f32], pooled: &[f32], dlogits: &[f32], grads: &mut [f32], dpooled: &mut [f32]) {
+        let (hidden, classes) = (self.hidden, self.classes);
+        let wo = &params[self.wo.clone()];
+        grads[self.bo.clone()].copy_from_slice(dlogits);
+        for c in 0..classes {
+            for f in 0..hidden {
+                grads[self.wo.start + c * hidden + f] = dlogits[c] * pooled[f];
+            }
+        }
+        for f in 0..hidden {
+            dpooled[f] = (0..classes).map(|c| wo[c * hidden + f] * dlogits[c]).sum();
+        }
     }
 }
 
@@ -49,19 +84,6 @@ pub fn classify_backward(logits: &[f32], label: usize, scale: f32, dlogits: &mut
     dlogits[label] -= 1.0;
     dlogits.iter_mut().for_each(|v| *v *= scale);
     (loss, correct)
-}
-
-/// The head's gradients: dbo = dlogits into `grads[bo]`, dWo = dlogits ⊗ pooled into `grads[wo]`, dpooled = Woᵀ dlogits.
-pub fn head_backward(wo_w: &[f32], pooled: &[f32], dlogits: &[f32], hidden: usize, classes: usize, grads: &mut [f32], wo: Range<usize>, bo: Range<usize>, dpooled: &mut [f32]) {
-    grads[bo].copy_from_slice(dlogits);
-    for c in 0..classes {
-        for f in 0..hidden {
-            grads[wo.start + c * hidden + f] = dlogits[c] * pooled[f];
-        }
-    }
-    for f in 0..hidden {
-        dpooled[f] = (0..classes).map(|c| wo_w[c * hidden + f] * dlogits[c]).sum();
-    }
 }
 
 /// Back through the mean pooling: every node gets `dpooled / n`.

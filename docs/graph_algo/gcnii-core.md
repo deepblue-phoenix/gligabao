@@ -15,8 +15,8 @@ Three independent models, each in its own directory with its own `Dims`, paramet
 | `common/math.rs` | `softmax`, `cross_entropy`, `argmax`, `sgd_step`, `ALPHA`, `LAMBDA`, `beta` |
 | `common/error.rs` | `Error` |
 | `common/input.rs` | the argument groups of the passes: `Input` (parameters, graph, X), `Gradients`, `LinkTask`, `LinkGradients` |
-| `common/layer.rs` | the kernels of the GCNII* layer, the pooling and the head, which GATII* and GraphGPS also run |
-| `common/link.rs` | the link head, the cosine scorer, and the link loss on embeddings (`Workspace::link_grads` of each model uses it) |
+| `common/layer.rs` | the kernels of the GCNII* layer, the pooling and the classification head (`ClsHead`), which GATII* and GraphGPS also run |
+| `common/link.rs` | the link head (`LinkHead`), the cosine scorer, and the link loss on embeddings (`Workspace::link_grads` of each model uses it) |
 | `common/enrich.rs` | the enrichment task: link examples between the concepts of a graph and an ontology (`example`: hides the grounding edges, positives and negatives) and `score_cross`; see [gcnii-enrich.md](gcnii-enrich.md) |
 | `common/buf.rs`, `common/ffi.rs` | carving a work buffer; what the three C ABIs share |
 | `gcnii/` | GCNII*: `dims.rs` (size and layout), `init.rs`, `propagate.rs` (`Â h` and its backward), `workspace.rs` (buffers and passes), `ffi.rs`, `tests.rs` |
@@ -64,7 +64,7 @@ let nodes = ws.last_h();                                // node embeddings [hidd
 - `encode` runs the layers and the pooling without the head (the graph embedding); `forward` adds the head (the logits).
 - **Training**: with a training workspace, `example_grads(input, label, scale, out)` (`input`: an `Input { params, graph, x }`; `out`: a `Gradients { params, probes }`, the gradients in the layout of the parameters and, optionally, the gradient probes) runs forward, softmax cross-entropy and backward, writes every gradient into `out.params` and returns the loss and whether the class was right. `scale` is `1 / batch size`, so the gradients of the examples of a batch add up. `sgd_step(params, grads, lr)` updates the parameters. `init_params(dims, rng, params)` of the model gives the initial weights.
 - **Own head**: write the gradient of the last layer into `grad_h_mut()`, then call `backward_encoder` (it writes the gradients of `w0`, `b0`, `w1`, `w2` and the tensors of the model, and leaves `wo` and `bo`).
-- **Link prediction**: `common::link::unit_columns`, `pair_logit`, `link_probability` and `cosine` score a pair of nodes from the node embeddings (`last_h`); `Workspace::link_grads` trains the link head, and the encoder if asked. See [gcnii-link.md](gcnii-link.md).
+- **Link prediction**: `common::link::unit_columns`, `LinkHead::logit` / `probability` and `cosine` score a pair of nodes from the node embeddings (`last_h`); `Workspace::link_grads` trains the link head, and the encoder if asked. See [gcnii-link.md](gcnii-link.md).
 
 Errors (`Error`): `Shape` (a slice has the wrong length, the CSR is not valid, the label is out of range), `Buffer` (the work buffer is shorter than `workspace_len`) and `Inference` (a backward pass on an inference workspace).
 

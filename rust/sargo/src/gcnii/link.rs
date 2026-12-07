@@ -116,7 +116,7 @@ pub fn score_all(model: &GcniiStar, graph: &Graph, node: &NewNode, method: Metho
     link::unit_columns(&h, hidden, n + 1, &mut unit);
     Ok((0..n)
         .map(|i| match head {
-            Some(w) => link::link_probability(w, &unit, n + 1, n, i),
+            Some(h) => h.probability(&unit, n + 1, n, i),
             None => link::cosine(&h, n + 1, hidden, n, i),
         })
         .collect())

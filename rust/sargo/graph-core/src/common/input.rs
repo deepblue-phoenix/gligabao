@@ -2,6 +2,7 @@
 //! They only name slices; each model decides what the layout of its parameters is.
 
 use super::graph::Graph;
+use super::link::LinkHead;
 
 /// What a pass reads: the flat parameters (the model's `Dims::params_len`), the graph and X (`[in_features][n]`).
 #[derive(Clone, Copy)]
@@ -22,7 +23,7 @@ pub struct Gradients<'a> {
 /// The link head and the pairs of a link training example: `head` is `hidden` weights and a bias, `pairs` are (u, v, label 0 or 1).
 #[derive(Clone, Copy)]
 pub struct LinkTask<'a> {
-    pub head: &'a [f32],
+    pub head: LinkHead<'a>,
     pub pairs: &'a [(usize, usize, f32)],
 }
 

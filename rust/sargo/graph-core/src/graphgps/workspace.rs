@@ -208,7 +208,7 @@ impl<'a> Workspace<'a> {
     pub fn forward(&mut self, input: Input) -> Result<(), Error> {
         self.encode(input)?;
         let (d, p) = (self.d, input.params);
-        layer::head(&p[d.wo()], &p[d.bo()], self.pooled, d.hidden, d.classes, self.logits);
+        d.cls_head().forward(p, self.pooled, self.logits);
         Ok(())
     }
 
@@ -227,7 +227,7 @@ impl<'a> Workspace<'a> {
         self.forward(input)?;
         let (n, d) = (self.n, self.d);
         let (loss, correct) = layer::classify_backward(self.logits, label, scale, self.dlogits);
-        layer::head_backward(&p[d.wo()], self.pooled, self.dlogits, d.hidden, d.classes, out.params, d.wo(), d.bo(), self.dpooled);
+        d.cls_head().backward(p, self.pooled, self.dlogits, out.params, self.dpooled);
         layer::unpool(self.dpooled, d.hidden, n, self.dh);
         self.backward_encoder(input, out)?;
         Ok((loss, correct))

@@ -32,6 +32,7 @@ use super::engine::{init_params, workspace_len, Dims, Kind, Workspace};
 use graph_core::common::input::{Gradients, Input, LinkGradients, LinkTask};
 
 pub use graph_core::common::link::LINK_INIT_SCALE;
+use graph_core::common::link::LinkHead;
 pub use graph_core::common::math::{ALPHA, LAMBDA};
 
 pub const DEFAULT_HIDDEN: usize = 16;
@@ -182,9 +183,10 @@ impl GcniiStar {
     }
 
     /// The link head, or an error for a model that has none.
-    pub fn link_head(&self) -> Result<&[f32], String> {
+    pub fn link_head(&self) -> Result<LinkHead<'_>, String> {
         self.link
             .as_deref()
+            .and_then(LinkHead::new)
             .ok_or_else(|| "this model has no link head (train one with `sargo gcnii train-link`)".to_string())
     }
 
@@ -428,7 +430,7 @@ impl GcniiStar {
         let cg = csr.graph();
         let mut buf = vec![0.0; workspace_len(&d, g.n, cg.nnz(), true)];
         let mut ws = Workspace::new(d, g.n, cg.nnz(), true, &mut buf).map_err(|e| e.to_string())?;
-        let mut head_grads = vec![0.0; head.len()];
+        let mut head_grads = vec![0.0; head.as_slice().len()];
         let mut encoder = with_encoder.then(|| vec![0.0; d.params_len()]);
         let p = Self::join(&self.params);
         let out = LinkGradients { head: &mut head_grads, encoder: encoder.as_deref_mut() };

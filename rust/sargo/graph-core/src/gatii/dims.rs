@@ -1,6 +1,7 @@
 //! The size of a GATII* model and the layout of its flat parameters: `w0`, `b0`, `w1` and `w2` of every layer, `wo`, `bo`, then the
 //! attention vector of every layer. (The first six are laid out like GCNII*'s, but this is this model's own copy.)
 
+use crate::common::layer::ClsHead;
 use core::ops::Range;
 
 /// The size of a GATII* model.
@@ -38,12 +39,15 @@ impl Dims {
     pub fn w2(&self, l: usize) -> Range<usize> {
         self.conv(1, l)
     }
+    /// The classification head (`wo`, then `bo`), after the layers.
+    pub fn cls_head(&self) -> ClsHead {
+        ClsHead::at(self.b0().end + 2 * self.depth * self.hidden * self.hidden, self.hidden, self.classes)
+    }
     pub fn wo(&self) -> Range<usize> {
-        let start = self.b0().end + 2 * self.depth * self.hidden * self.hidden;
-        start..start + self.classes * self.hidden
+        self.cls_head().wo
     }
     pub fn bo(&self) -> Range<usize> {
-        self.wo().end..self.wo().end + self.classes
+        self.cls_head().bo
     }
     /// The attention vector [a_src, a_dst] of layer `l` (1-based).
     pub fn att(&self, l: usize) -> Range<usize> {

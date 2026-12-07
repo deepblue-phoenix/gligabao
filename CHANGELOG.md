@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.268.3] - 2026-12-07
+
+### Changed
+
+- sargo `graph-core`: the two heads of the graph models are now types. `LinkHead` (a validated view of the link head floats, with `logit` and `probability`) replaces the loose `&[f32]` and the functions `pair_logit` and `link_probability`; `ClsHead` (the place of `wo` and `bo` in the parameters, with `forward` and `backward`) replaces `layer::head` and `layer::head_backward` and the copied `wo()`/`bo()` logic of the three models (`Dims::cls_head()`). No change in behaviour or in the weights files.
+- `docs/graph_algo/gcnii-heads.md`: new page on the heads; `gcnii-core.md` updated.
+
 ## [0.268.2] - 2026-12-07
 
 ### Changed

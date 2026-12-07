@@ -9,6 +9,44 @@ use super::rng::Rng;
 /// The initial weight of the link head.
 pub const LINK_INIT_SCALE: f32 = 6.0;
 
+/// A link head: `hidden` weights, then a bias (`hidden + 1` floats). A borrowed view; the owner keeps the floats (the model, a weights file).
+/// `new` is the only way to make one, so every `LinkHead` has at least one weight and `hidden()` is always right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinkHead<'a>(&'a [f32]);
+
+impl<'a> LinkHead<'a> {
+    /// The head in `floats` (`hidden` weights and a bias); `None` when there is not at least one weight and a bias.
+    pub fn new(floats: &'a [f32]) -> Option<Self> {
+        (floats.len() >= 2).then_some(LinkHead(floats))
+    }
+    /// Floats of a head of width `hidden`.
+    pub const fn len_for(hidden: usize) -> usize {
+        hidden + 1
+    }
+    /// Width of the embeddings it scores.
+    pub fn hidden(&self) -> usize {
+        self.0.len() - 1
+    }
+    pub fn weights(&self) -> &'a [f32] {
+        &self.0[..self.hidden()]
+    }
+    pub fn bias(&self) -> f32 {
+        self.0[self.hidden()]
+    }
+    /// All the floats, weights then bias.
+    pub fn as_slice(&self) -> &'a [f32] {
+        self.0
+    }
+    /// The link logit of the nodes u and v on the unit embeddings `unit_h` ([hidden][n]): w · (û_u ⊙ û_v) + b.
+    pub fn logit(&self, unit_h: &[f32], n: usize, u: usize, v: usize) -> f32 {
+        self.bias() + self.weights().iter().enumerate().map(|(f, w)| w * unit_h[f * n + u] * unit_h[f * n + v]).sum::<f32>()
+    }
+    /// The probability of a link between u and v: sigmoid of `logit`.
+    pub fn probability(&self, unit_h: &[f32], n: usize, u: usize, v: usize) -> f32 {
+        sigmoid(self.logit(unit_h, n, u, v))
+    }
+}
+
 /// Every weight `LINK_INIT_SCALE` plus a little noise, bias `-LINK_INIT_SCALE / 2`. `head`: `hidden + 1` floats.
 pub fn init_link_head(rng: &mut Rng, head: &mut [f32]) {
     let hidden = head.len() - 1;
@@ -26,19 +64,8 @@ pub fn unit_columns(h: &[f32], hidden: usize, n: usize, out: &mut [f32]) {
     }
 }
 
-/// The link logit of the nodes u and v: `head` (hidden weights, then the bias) on the unit embeddings `unit_h` ([hidden][n]).
-pub fn pair_logit(head: &[f32], unit_h: &[f32], n: usize, u: usize, v: usize) -> f32 {
-    let hidden = head.len() - 1;
-    head[hidden] + (0..hidden).map(|f| head[f] * unit_h[f * n + u] * unit_h[f * n + v]).sum::<f32>()
-}
-
 fn sigmoid(z: f32) -> f32 {
     1.0 / (1.0 + libm::expf(-z))
-}
-
-/// The probability of a link between u and v: sigmoid of `pair_logit`.
-pub fn link_probability(head: &[f32], unit_h: &[f32], n: usize, u: usize, v: usize) -> f32 {
-    sigmoid(pair_logit(head, unit_h, n, u, v))
 }
 
 /// Cosine similarity of the columns `a` and `b` of a [hidden][n] matrix (0 when one is a zero vector).
@@ -64,7 +91,7 @@ fn bce_with_logit(z: f32, y: f32) -> f32 {
 /// Returns the loss and how many pairs were right (logit > 0 for a link).
 #[allow(clippy::too_many_arguments)]
 pub fn loss_and_grads(
-    head: &[f32], raw: &[f32], hidden: usize, n: usize, pairs: &[(usize, usize, f32)], scale: f32, unit: &mut [f32], dunit: &mut [f32],
+    head: LinkHead, raw: &[f32], hidden: usize, n: usize, pairs: &[(usize, usize, f32)], scale: f32, unit: &mut [f32], dunit: &mut [f32],
     draw: &mut [f32], head_grads: &mut [f32],
 ) -> (f32, usize) {
     let m = pairs.len() as f32;
@@ -73,12 +100,12 @@ pub fn loss_and_grads(
     head_grads.fill(0.0);
     let (mut loss, mut correct) = (0.0, 0);
     for &(u, v, y) in pairs {
-        let z = pair_logit(head, unit, n, u, v);
+        let z = head.logit(unit, n, u, v);
         let dz = (sigmoid(z) - y) / m * scale;
         for f in 0..hidden {
             head_grads[f] += dz * unit[f * n + u] * unit[f * n + v];
-            dunit[f * n + u] += dz * head[f] * unit[f * n + v];
-            dunit[f * n + v] += dz * head[f] * unit[f * n + u];
+            dunit[f * n + u] += dz * head.weights()[f] * unit[f * n + v];
+            dunit[f * n + v] += dz * head.weights()[f] * unit[f * n + u];
         }
         head_grads[hidden] += dz;
         loss += bce_with_logit(z, y) / m;
@@ -97,6 +124,6 @@ pub fn loss_and_grads(
 }
 
 /// Checks the shapes of a link example: the head, its gradient and the pairs (at least one, nodes `< n`).
-pub fn shapes_ok(head: &[f32], head_grads: &[f32], pairs: &[(usize, usize, f32)], hidden: usize, n: usize) -> bool {
-    head.len() == hidden + 1 && head_grads.len() == hidden + 1 && !pairs.is_empty() && pairs.iter().all(|&(u, v, _)| u < n && v < n)
+pub fn shapes_ok(head: LinkHead, head_grads: &[f32], pairs: &[(usize, usize, f32)], hidden: usize, n: usize) -> bool {
+    head.hidden() == hidden && head_grads.len() == hidden + 1 && !pairs.is_empty() && pairs.iter().all(|&(u, v, _)| u < n && v < n)
 }

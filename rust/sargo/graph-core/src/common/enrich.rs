@@ -99,8 +99,8 @@ pub fn example(n: usize, base: usize, edges: &mut [(u32, u32)], rng: &mut Rng, p
 /// for the concept `u` and the ontology node `v`. `raw` is the [hidden][n] node embeddings of the encoder; `head` the link head (`hidden`
 /// weights and a bias: the probability of the head), or `None` for the cosine of the embeddings. `unit` is scratch of `hidden * n` floats.
 /// Errors: `Shape` (`base` not in `1..n`, wrong lengths), the head and `raw` as in `link`.
-pub fn score_cross(head: Option<&[f32]>, raw: &[f32], hidden: usize, n: usize, base: usize, unit: &mut [f32], out: &mut [f32]) -> Result<(), Error> {
-    let ok = base > 0 && base < n && raw.len() == hidden * n && unit.len() == hidden * n && out.len() == base * (n - base) && head.is_none_or(|h| h.len() == hidden + 1);
+pub fn score_cross(head: Option<link::LinkHead>, raw: &[f32], hidden: usize, n: usize, base: usize, unit: &mut [f32], out: &mut [f32]) -> Result<(), Error> {
+    let ok = base > 0 && base < n && raw.len() == hidden * n && unit.len() == hidden * n && out.len() == base * (n - base) && head.is_none_or(|h| h.hidden() == hidden);
     if !ok {
         return Err(Error::Shape);
     }
@@ -108,7 +108,7 @@ pub fn score_cross(head: Option<&[f32]>, raw: &[f32], hidden: usize, n: usize, b
     (0..base).for_each(|u| {
         (base..n).for_each(|v| {
             out[u * (n - base) + (v - base)] = match head {
-                Some(w) => link::link_probability(w, unit, n, u, v),
+                Some(h) => h.probability(unit, n, u, v),
                 None => link::cosine(raw, n, hidden, u, v),
             }
         })
@@ -188,9 +188,9 @@ mod tests {
         score_cross(None, &raw, 2, 4, 2, &mut unit, &mut out).unwrap();
         assert_eq!(out, [1.0, 0.0, 0.0, 1.0]);
         let head = [6.0, 6.0, -3.0];
-        score_cross(Some(&head), &raw, 2, 4, 2, &mut unit, &mut out).unwrap();
+        score_cross(link::LinkHead::new(&head), &raw, 2, 4, 2, &mut unit, &mut out).unwrap();
         assert!(out[0] > 0.9 && out[1] < 0.1 && out[2] < 0.1 && out[3] > 0.9, "{out:?}");
         assert_eq!(score_cross(None, &raw, 2, 4, 4, &mut unit, &mut out), Err(Error::Shape));
-        assert_eq!(score_cross(Some(&head[1..]), &raw, 2, 4, 2, &mut unit, &mut out), Err(Error::Shape));
+        assert_eq!(score_cross(link::LinkHead::new(&head[1..]), &raw, 2, 4, 2, &mut unit, &mut out), Err(Error::Shape));
     }
 }

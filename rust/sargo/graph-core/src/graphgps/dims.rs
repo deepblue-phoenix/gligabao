@@ -1,6 +1,7 @@
 //! The size of a GraphGPS model and the layout of its flat parameters: `w0`, `b0`, `w1` and `w2` of every layer, `wo`, `bo` (laid out
 //! like GCNII*'s, but this model's own copy), then the RWSE MLP, then the block of every layer.
 
+use crate::common::layer::ClsHead;
 use core::ops::Range;
 
 /// The size of a GraphGPS model.
@@ -38,12 +39,15 @@ impl Dims {
     pub fn w2(&self, l: usize) -> Range<usize> {
         self.conv(1, l)
     }
+    /// The classification head (`wo`, then `bo`), after the layers.
+    pub fn cls_head(&self) -> ClsHead {
+        ClsHead::at(self.b0().end + 2 * self.depth * self.hidden * self.hidden, self.hidden, self.classes)
+    }
     pub fn wo(&self) -> Range<usize> {
-        let start = self.b0().end + 2 * self.depth * self.hidden * self.hidden;
-        start..start + self.classes * self.hidden
+        self.cls_head().wo
     }
     pub fn bo(&self) -> Range<usize> {
-        self.wo().end..self.wo().end + self.classes
+        self.cls_head().bo
     }
     /// Length of the flat parameters (and of the gradients): the shared tensors, the RWSE MLP, the blocks.
     pub fn params_len(&self) -> usize {
