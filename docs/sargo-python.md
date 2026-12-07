@@ -24,7 +24,7 @@ Graph(4, np.array([[0, 1], [1, 2], [2, 3]]), types=["a", "b", "b", "a"])   # an 
 Graph.from_edges([(0, 4)])                                      # n = largest index + 1
 ```
 
-`names` and `types` hold one string per node; the types are input features of the models. Duplicate edges are merged and self loops ignored. A bad edge (out of range, negative, not an integer, wrong shape) raises `BadRequest` (a `ValueError`). A `Graph` is immutable and built once (its normalized adjacency is computed there): reuse it for any number of calls. `graph.edges` (int64 `(E, 2)` array), `.n`, `.n_edges`, `.names`, `.types` and `.degree` read it back.
+`base=B` (optional) marks an enriched graph: nodes `0..B` are concepts, the rest come from an ontology (see [graph_algo/gcnii-enrich.md](graph_algo/gcnii-enrich.md)); `graph.base` reads it back. `names` and `types` hold one string per node; the types are input features of the models. Duplicate edges are merged and self loops ignored. A bad edge (out of range, negative, not an integer, wrong shape) raises `BadRequest` (a `ValueError`). A `Graph` is immutable and built once (its normalized adjacency is computed there): reuse it for any number of calls. `graph.edges` (int64 `(E, 2)` array), `.n`, `.n_edges`, `.names`, `.types` and `.degree` read it back.
 
 ## Models
 
@@ -47,6 +47,9 @@ The keyword arguments override the config. The models directory has the same lay
 | `link_eval(graphs, *, user_id=None, nodes=5, reveal=0.5, seed=1)` | `LinkEval`: `cosine` and `head` (`Metrics`: `auc`, `mrr`, `hits_at_10`, `cases`) on nodes held out of the graphs |
 | `train(user_id, graphs, labels, *, validation=None, validation_labels=None, model=None, epochs, lr, batch, hidden, depth, seed, wait=False)` | the `Job` (running, or finished with `wait=True`) |
 | `train_link(user_id, graphs, *, labels=None, ..., holdout=0.2, encoder=None, class_weight=0.0, init=None, wait=False)` | the `Job` of a link-prediction training |
+| `train_enrich(user_id, graphs, *, validation=None, model=None, epochs, lr, batch, hidden, depth, seed, wait=False)` | the `Job` of an enrichment training on graphs with `base` (the grounding is hidden and learned, the encoder trains) |
+| `enrich(graph, ontology, *, user_id=None, top_k=3, threshold=0.0, method=None)` | `Enrichment`: `method`, `concepts`, `ontology`, `links` (`EnrichLink`: `concept`, `ontology`, `score`, `name`, `ontology_name`): per concept the best `top_k` ontology nodes that score at least `threshold` |
+| `enrich_eval(graphs, *, user_id=None)` | `LinkEval` (`cosine`, `head`) on enriched graphs, the grounding hidden |
 | `train_status(user_id)` / `train_cancel(user_id)` / `wait(user_id, timeout=None)` | `TrainStatus` |
 | `has_model(user_id)`, `classes(user_id=None)` | bool, the class names |
 

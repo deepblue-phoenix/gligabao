@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.268.2] - 2026-12-07
+
+### Changed
+
+- `docs/sargo-python.md`: the enrichment functions of `gligabao_sargo` (`Graph(base=)`, `train_enrich`, `enrich`, `enrich_eval`).
+
 ## [0.268.1] - 2026-12-07
 
 ### Added
