@@ -3,7 +3,7 @@
 
   gligabao         clients/py          the Python client (pure Python, one wheel + sdist)
   gligabao-server  clients/py_server   the server: one wheel per platform, each with the Go binary + gligabao.toml
-  gligabao-sargo   clients/py_sargo    the sargo graph models (GCNII*, GATII*, GraphGPS) as a Rust extension module, called in
+  gligabao-sargo   clients/py_sargo    the sargo graph models (GCNII*, GraphGPS) as a Rust extension module, called in
                                        process (PyO3, crate rust/sargo_py): one wheel per platform, built with maturin
 
 REQUIREMENT: like ops/build.py, this program must run natively on Linux, macOS and Windows (standard library only, no

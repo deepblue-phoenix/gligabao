@@ -278,7 +278,7 @@ func TestBackendsOf(t *testing.T) {
 
 func ptr(v float64) *float64 { return &v }
 
-// The model of a job (GCNII*, GATII* or GraphGPS, by "model" or by the older "attention": true) reaches sargo, and the meta of the run has it.
+// The model of a job (GCNII* or GraphGPS, by "model") reaches sargo, and the meta of the run has it.
 func TestModelReachesSargo(t *testing.T) {
 	graphs := `"graphs":[{"n":2,"edges":[[0,1]],"class":"a"},{"n":2,"edges":[],"class":"b"}]`
 	for _, tc := range []struct {
@@ -287,8 +287,6 @@ func TestModelReachesSargo(t *testing.T) {
 		want   string
 	}{
 		{"plain", `{"model_type":"gcnii",` + graphs + `}`, "gcnii"},
-		{"attention", `{"model_type":"gcnii","attention":true,` + graphs + `}`, "gatii"},
-		{"gatii", `{"model_type":"gcnii","model":"gatii",` + graphs + `}`, "gatii"},
 		{"graphgps", `{"model_type":"gcnii","model":"graphgps",` + graphs + `}`, "graphgps"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

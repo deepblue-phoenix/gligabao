@@ -1,4 +1,4 @@
-//! `gligabao_sargo._native`: the graph models of sargo (GCNII*, GATII*, GraphGPS) called in process from Python.
+//! `gligabao_sargo._native`: the graph models of sargo (GCNII*, GraphGPS) called in process from Python.
 //!
 //! No HTTP and no JSON: graphs come in as `Graph` objects built from Python lists or numpy arrays, results come out as plain Python objects
 //! and numpy arrays. Everything runs on the typed API of the `sargo` crate (`sargo::api`, `gcnii::*`), the same code the HTTP router runs on.
@@ -41,6 +41,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(features::node_features, m)?)?;
     m.add_class::<rwse::RandomWalk>()?;
     m.add_function(wrap_pyfunction!(rwse::random_walk, m)?)?;
-    m.add("MODELS", vec!["gcnii", "gatii", "graphgps"])?;
+    m.add("MODELS", vec!["gcnii", "graphgps"])?;
     Ok(())
 }

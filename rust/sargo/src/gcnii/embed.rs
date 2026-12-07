@@ -28,7 +28,7 @@ pub fn embed(model: &GcniiStar, graph: &super::graph::Graph, normalize: bool) ->
     }
 }
 
-/// `embed`, and the metrics of the forward pass (`None` for GATII*).
+/// `embed`, and the metrics of the forward pass.
 pub fn embed_measured(model: &GcniiStar, graph: &super::graph::Graph, normalize: bool) -> (Vec<f32>, Option<Metrics>) {
     let (e, metrics) = model.embed_measured(graph);
     (if normalize { l2_normalize(&e) } else { e }, metrics)

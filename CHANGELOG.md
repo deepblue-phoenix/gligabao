@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.270.0] - 2026-12-09
+
+### Removed
+
+- GATII* (GCNII* with learned graph attention) is gone, from sargo and from gligabao; it will not be used or experimented with any more. sargo: the `graph-core` module `gatii/` (and its C ABI `gatii_*`), `Kind::Gatii`, the model name `gatii` (`--model`, the `model` of a request, `gligabao_sargo.MODELS`), the `--attention` flag and the `attention` request key, and the weights file magics `GAT*` / `GATL` (such files no longer load). gligabao: `GCNIIModelGATII`, the `attention` field of the GCNII training request, of the job params and of the run history/meta (old runs keep a stale `attention` key in their stored JSON, now ignored), and the pages `docs/graph_algo/gatii.md` and `gatii_limits.md`. The remaining models are GCNII* and GraphGPS.
+
 ## [0.269.0] - 2026-12-08
 
 ### Added

@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn a_model_learns_to_ground_graphs_it_has_not_seen_with_every_model() {
         let (train, unseen) = (samples(), vec![Sample { path: "new".into(), graph: enriched(12), label: 0 }]);
-        for kind in [Kind::Gcnii, Kind::Gatii, Kind::GraphGps] {
+        for kind in [Kind::Gcnii, Kind::GraphGps] {
             let opts = LinkOptions {
                 epochs: 300,
                 lr: if kind == Kind::GraphGps { LR_GPS } else { 0.2 },

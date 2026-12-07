@@ -1,6 +1,6 @@
 # gligabao-sargo: the graph models in Python, in process
 
-`gligabao-sargo` (`pip install gligabao-sargo`, import `gligabao_sargo`) loads the graph models of [sargo](../rust/sargo/README.md) into the Python interpreter as a Rust extension module (PyO3). There is no server, no HTTP and no JSON: a graph is built once from Python lists or numpy arrays, a call runs the Rust code directly, and the results are Python objects and numpy arrays. It has only the graph models: **GCNII\***, **GATII\*** and **GraphGPS** (see [graph_algo/](graph_algo/)); the LLM provider router of sargo is not in it.
+`gligabao-sargo` (`pip install gligabao-sargo`, import `gligabao_sargo`) loads the graph models of [sargo](../rust/sargo/README.md) into the Python interpreter as a Rust extension module (PyO3). There is no server, no HTTP and no JSON: a graph is built once from Python lists or numpy arrays, a call runs the Rust code directly, and the results are Python objects and numpy arrays. It has only the graph models: **GCNII\*** and **GraphGPS** (see [graph_algo/](graph_algo/)); the LLM provider router of sargo is not in it.
 
 Where the code is:
 
@@ -53,7 +53,7 @@ The keyword arguments override the config. The models directory has the same lay
 | `train_status(user_id)` / `train_cancel(user_id)` / `wait(user_id, timeout=None)` | `TrainStatus` |
 | `has_model(user_id)`, `classes(user_id=None)` | bool, the class names |
 
-`model` is `"gcnii"` (the default), `"gatii"` or `"graphgps"`; the options have the defaults of the HTTP API (30 epochs, lr 0.01, batch 4, hidden 16, depth 16, a random seed). `labels` is one class name per graph (strings); the classes are the sorted distinct names, over the training and validation graphs together. Training runs on a Rust thread: `train` returns at once with the running `Job` unless `wait=True` (it then returns the finished job, raises `TrainingFailed` if it failed, and Ctrl-C works while it waits); poll with `train_status` (`epoch`, `epoch_loss`, `epoch_losses`) or `wait`. A finished model replaces the user's previous one, a cancelled or failed training leaves it as it was. The link training and its `encoder` / `init` rules are those of the HTTP `task: "link"` (see [graph_algo/](graph_algo/)).
+`model` is `"gcnii"` (the default) or `"graphgps"`; the options have the defaults of the HTTP API (30 epochs, lr 0.01, batch 4, hidden 16, depth 16, a random seed). `labels` is one class name per graph (strings); the classes are the sorted distinct names, over the training and validation graphs together. Training runs on a Rust thread: `train` returns at once with the running `Job` unless `wait=True` (it then returns the finished job, raises `TrainingFailed` if it failed, and Ctrl-C works while it waits); poll with `train_status` (`epoch`, `epoch_loss`, `epoch_losses`) or `wait`. A finished model replaces the user's previous one, a cancelled or failed training leaves it as it was. The link training and its `encoder` / `init` rules are those of the HTTP `task: "link"` (see [graph_algo/](graph_algo/)).
 
 The GIL is released while a model runs or a training starts, so threads call it in parallel (one training at a time per user).
 

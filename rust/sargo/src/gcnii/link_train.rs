@@ -140,7 +140,7 @@ pub struct LinkGrads {
     pub pairs: usize,
     pub head: Vec<f32>,
     pub encoder: Option<Grads>,
-    /// The metrics of the pass, if measured (`None` for GATII*).
+    /// The metrics of the pass, if measured.
     pub metrics: Option<Metrics>,
 }
 

@@ -1,6 +1,6 @@
 # The heads of the graph models (graph-core)
 
-The three models (GCNII*, GATII*, GraphGPS) share two heads on top of the node embeddings. Both are defined once in `rust/sargo/graph-core/src/common/`; no model has its own copy. For the crate see [gcnii-core.md](gcnii-core.md); for what the link head is trained on see [gcnii-link-head.md](gcnii-link-head.md).
+The two models (GCNII*, GraphGPS) share two heads on top of the node embeddings. Both are defined once in `rust/sargo/graph-core/src/common/`; no model has its own copy. For the crate see [gcnii-core.md](gcnii-core.md); for what the link head is trained on see [gcnii-link-head.md](gcnii-link-head.md).
 
 | Head | What it does | Where its floats live | Type | File |
 | --- | --- | --- | --- | --- |
@@ -28,7 +28,7 @@ Each model's `Dims` has `cls_head()`, which places the head after the layers (`b
 pub struct LinkHead<'a>(&'a [f32]);   // hidden weights, then the bias
 ```
 
-A borrowed, `Copy` view; the owner keeps the floats (the model's `link: Option<Vec<f32>>`, the weights file `GCNL`/`GATL`/`GPSL`). The only constructor is `LinkHead::new(&[f32]) -> Option<LinkHead>`, which is `None` unless there is at least one weight and a bias, so `hidden()` (`len - 1`) is always valid.
+A borrowed, `Copy` view; the owner keeps the floats (the model's `link: Option<Vec<f32>>`, the weights file `GCNL`/`GPSL`). The only constructor is `LinkHead::new(&[f32]) -> Option<LinkHead>`, which is `None` unless there is at least one weight and a bias, so `hidden()` (`len - 1`) is always valid.
 
 | Method | Meaning |
 | --- | --- |

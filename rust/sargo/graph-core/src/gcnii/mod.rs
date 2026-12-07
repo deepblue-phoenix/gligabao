@@ -1,6 +1,6 @@
 //! GCNII*: the untied variant of GCNII (Chen et al., ICML 2020), hand written, forward and backward, in `no_std` and **without an allocator**.
 //! A self-contained model: its own `Dims`, parameter layout, work buffer, passes and C ABI. It uses `crate::common` (small pure functions)
-//! and nothing of `gatii/` or `graphgps/`.
+//! and nothing of `graphgps/`.
 //!
 //!   H0   = ReLU(W0 X + b0)                                                   X: the raw node features, [in_features][n]
 //!   A_l  = (1-α) Â H_{l-1}                                                   `propagate.rs`

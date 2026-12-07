@@ -13,9 +13,6 @@
 //! Layout: [features][nodes], row-major. The model is immutable: `example_grads` returns the gradients of one
 //! example and `sgd_step` returns the updated model (see `train.rs`).
 //!
-//! GATII* (`Kind::Gatii`): P̃ is replaced by attention weights, A_l = (1-α) Att_l(H_{l-1}) H_{l-1} (`graph-core/src/gatii/attention.rs`, one head, its
-//! vector a_l = [a_src, a_dst] is a parameter of layer l). Everything else is the same.
-//!
 //! GraphGPS (`Kind::GraphGps`): an RWSE input, and every layer is a GCNII* step plus a global self-attention branch, a LayerNorm and an FFN
 //! (`graph-core/src/graphgps`). Its tensors come after the shared ones (see `extra_names`).
 //!
@@ -23,7 +20,7 @@
 //! the buffers (the work buffer, the flat parameters, the CSR of the graph), calls the core, and gives back `Vec`s.
 //!
 //! Parameter tensors, in this order (the order of the weights file, `weights.rs`): w0, b0, W1 of layers 1..depth,
-//! W2 of layers 1..depth, wo, bo, and only for GATII* the attention vectors of layers 1..depth.
+//! W2 of layers 1..depth, wo, bo.
 
 use super::features::TypeVocab;
 use super::graph::Graph;
@@ -47,39 +44,30 @@ pub struct ModelConfig {
     pub hidden: usize,
     /// Number of graph layers (message passing steps).
     pub depth: usize,
-    /// Which model: GCNII* (the default), GATII* (learned graph attention, `graph-core/src/gatii/attention.rs`) or GraphGPS.
+    /// Which model: GCNII* (the default) or GraphGPS.
     pub kind: Kind,
 }
 
-/// The name of a model kind, as the requests and the command line say it (`gcnii`, `gatii`, `graphgps`).
+/// The name of a model kind, as the requests and the command line say it (`gcnii`, `graphgps`).
 pub fn kind_name(kind: Kind) -> &'static str {
     match kind {
         Kind::Gcnii => "gcnii",
-        Kind::Gatii => "gatii",
         Kind::GraphGps => "graphgps",
     }
 }
 
-/// The model kind of a name (`gcnii`, `gatii`, `graphgps`), or an error that lists them.
+/// The model kind of a name (`gcnii`, `graphgps`), or an error that lists them.
 pub fn kind_named(name: &str) -> Result<Kind, String> {
     match name {
         "gcnii" => Ok(Kind::Gcnii),
-        "gatii" => Ok(Kind::Gatii),
         "graphgps" => Ok(Kind::GraphGps),
-        other => Err(format!("unknown model {other:?} (gcnii, gatii or graphgps)")),
+        other => Err(format!("unknown model {other:?} (gcnii or graphgps)")),
     }
 }
 
-/// The model kind a request asks for: `model` (a name, optional) and `attention` (the older flag, true for GATII*). Without either, GCNII*.
-/// `attention` is only true for GATII*, so it cannot contradict another model.
-pub fn kind_of_request(model: Option<&str>, attention: bool) -> Result<Kind, String> {
-    match (model.map(kind_named).transpose()?, attention) {
-        (None, false) => Ok(Kind::Gcnii),
-        (None, true) => Ok(Kind::Gatii),
-        (Some(kind), false) => Ok(kind),
-        (Some(Kind::Gatii), true) => Ok(Kind::Gatii),
-        (Some(kind), true) => Err(format!("attention is true only for the model gatii, not {}", kind_name(kind))),
-    }
+/// The model kind a request asks for: `model` (a name, optional). Without it, GCNII*.
+pub fn kind_of_request(model: Option<&str>) -> Result<Kind, String> {
+    model.map(kind_named).transpose().map(|kind| kind.unwrap_or(Kind::Gcnii))
 }
 
 /// What the forward pass keeps for the backward pass: the work buffer of the core, and the results copied out of it.
@@ -146,7 +134,7 @@ pub struct ExampleGrads {
     /// The gradient probes, `depth + 1` vectors of [hidden][n] (empty unless asked for): probe 0 is the whole
     /// gradient of H0 (before its ReLU mask), probe l the part layer l adds to it through the initial residual.
     pub probes: Vec<Vec<f32>>,
-    /// The metrics of the pass, if it was asked to measure (`None` for GATII*).
+    /// The metrics of the pass, if it was asked to measure.
     pub metrics: Option<Metrics>,
 }
 
@@ -192,12 +180,6 @@ impl GcniiStar {
             .ok_or_else(|| "this model has no link head (train one with `sargo gcnii train-link`)".to_string())
     }
 
-    /// Index of the attention vector tensor of layer `l` (1-based); only for models with attention.
-    #[cfg(test)]
-    fn att(&self, l: usize) -> usize {
-        2 + 2 * self.cfg.depth + 2 + l - 1
-    }
-
     /// Number of raw features per node, the rows of X.
     pub fn in_features(&self) -> usize {
         self.vocab.width()
@@ -236,7 +218,6 @@ impl GcniiStar {
         let depth = self.cfg.depth;
         match self.cfg.kind {
             Kind::Gcnii => Vec::new(),
-            Kind::Gatii => (1..=depth).map(|l| format!("L{l:02}.att")).collect(),
             Kind::GraphGps => ["gps.rwse.W1", "gps.rwse.b1", "gps.rwse.W2", "gps.rwse.b2"]
                 .into_iter()
                 .map(String::from)
@@ -253,7 +234,6 @@ impl GcniiStar {
         let f = graph_core::graphgps::ffn(h);
         match self.cfg.kind {
             Kind::Gcnii => Vec::new(),
-            Kind::Gatii => (0..depth).map(|_| (2 * h, 1)).collect(),
             Kind::GraphGps => [(h, graph_core::graphgps::K), (h, 1), (h, h), (h, 1)]
                 .into_iter()
                 .chain((0..depth).flat_map(|_| [(h, h), (h, h), (h, h), (h, h), (h, 1), (h, 1), (f, h), (f, 1), (h, f), (h, 1)]))
@@ -275,7 +255,6 @@ impl GcniiStar {
             self.cfg.depth,
             match self.cfg.kind {
                 Kind::Gcnii => "GCNII*",
-                Kind::Gatii => "GATII*",
                 Kind::GraphGps => "GraphGPS",
             },
             self.cfg.hidden
@@ -312,7 +291,7 @@ impl GcniiStar {
         self.run_measured(g, x, training, head, false).0
     }
 
-    /// `run`, and with `measure` the metrics of the pass (timed with `engine::now_ns`; `None` for GATII*).
+    /// `run`, and with `measure` the metrics of the pass (timed with `engine::now_ns`).
     fn run_measured(&self, g: &Graph, x: &[f32], training: bool, head: bool, measure: bool) -> (Cache, Option<Metrics>) {
         let (csr, d) = (Csr::of(g), self.dims());
         let cg = csr.graph();
@@ -346,13 +325,13 @@ impl GcniiStar {
         self.run(g, x, false, true).logits
     }
 
-    /// `logits`, and the metrics of the pass (`None` for GATII*).
+    /// `logits`, and the metrics of the pass.
     pub fn logits_measured(&self, g: &Graph, x: &[f32]) -> (Vec<f32>, Option<Metrics>) {
         let (cache, metrics) = self.run_measured(g, x, false, true, true);
         (cache.logits, metrics)
     }
 
-    /// `embed`, and the metrics of the pass (`None` for GATII*).
+    /// `embed`, and the metrics of the pass.
     pub fn embed_measured(&self, g: &Graph) -> (Vec<f32>, Option<Metrics>) {
         let (cache, metrics) = self.run_measured(g, &self.vocab.initial_matrix(g), false, false, true);
         (cache.pooled, metrics)
@@ -521,18 +500,6 @@ pub mod tests {
         let (m, g, x) = setup();
         assert_eq!(m.params.len(), 2 + 2 * m.cfg.depth + 2);
         check_gradients(&m, &g, &x);
-    }
-
-    #[test]
-    fn attention_gradients_match_finite_differences() {
-        let (mut m, g, x) = setup_with(Kind::Gatii);
-        assert_eq!(m.params.len(), 2 + 2 * m.cfg.depth + 2 + m.cfg.depth);
-        assert_eq!(m.param_names().len(), m.params.len());
-        // a larger attention vector, so the attention is far from uniform and its gradient matters
-        let first = m.att(1);
-        m.params[first..].iter_mut().flatten().enumerate().for_each(|(i, v)| *v = ((i % 7) as f32 - 3.0) * 0.4);
-        check_gradients(&m, &g, &x);
-        assert!(m.forward(&g, &x).pooled.iter().all(|v| v.is_finite()));
     }
 
     #[test]

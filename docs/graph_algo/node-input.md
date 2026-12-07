@@ -1,6 +1,6 @@
 # Node input: how a node's name, type and attributes reach the model
 
-The three sargo models ([GCNII*](gcnii.md), [GATII*](gatii.md), [GraphGPS*](graphgps.md)) share **one input encoding**. It is not model-specific; the models only differ in what they do after it. The code is in `rust/sargo/src/gcnii/` (`graph.rs`, `features.rs`) and `rust/sargo/graph-core/src/common/` (`graph.rs`, `features.rs`, `input.rs`).
+The two sargo models ([GCNII*](gcnii.md), [GraphGPS*](graphgps.md)) share **one input encoding**. It is not model-specific; the models only differ in what they do after it. The code is in `rust/sargo/src/gcnii/` (`graph.rs`, `features.rs`) and `rust/sargo/graph-core/src/common/` (`graph.rs`, `features.rs`, `input.rs`).
 
 ## Graph document
 

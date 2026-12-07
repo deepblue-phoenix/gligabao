@@ -1,6 +1,6 @@
 # GraphGPS: GCNII* with global attention and positional encodings
 
-GraphGPS (Rampášek et al., NeurIPS 2022, "Recipe for a General, Powerful, Scalable Graph Transformer") is the third graph model of [sargo](../../rust/sargo/README.md), next to [GCNII*](gcnii.md) and [GATII*](gatii.md). It is the minimal variant: a local message passing layer and a global self-attention layer in parallel, per layer. Trained and run on the CPU; the maths is in `rust/sargo/graph-core/src/graphgps/`.
+GraphGPS (Rampášek et al., NeurIPS 2022, "Recipe for a General, Powerful, Scalable Graph Transformer") is the second graph model of [sargo](../../rust/sargo/README.md), next to [GCNII*](gcnii.md). It is the minimal variant: a local message passing layer and a global self-attention layer in parallel, per layer. Trained and run on the CPU; the maths is in `rust/sargo/graph-core/src/graphgps/`.
 
 ## What changes
 
@@ -38,10 +38,10 @@ The model kind is kept in the run's meta (`model`, in the `gcnii.v1` meta) and i
 
 - the magic is `GPS*` (`GPSL` when the model also has a link head); the header is the same as for GCNII* (`in_features`, `classes`, `hidden`, `depth`, the type vocabulary);
 - the parameters are the shared ones (`in.W0`, `in.b0`, `L01.W1`..., `out.Wo`, `out.bo`), then the RWSE MLP (`gps.rwse.W1`, `gps.rwse.b1`, `gps.rwse.W2`, `gps.rwse.b2`), then the block of every layer: `Wq`, `Wk`, `Wv`, `Wp`, `gamma`, `beta`, `Wa`, `ba`, `Wb`, `bb` (named `L01.Wq`, ..., `L01.bb` in the gradient metrics);
-- `GCN*`, `GCNL`, `GAT*` and `GATL` files do not change; a `GPS*` file is not readable by deepblue (it only knows `gcnii_star`).
+- `GCN*` and `GCNL` files do not change; a `GPS*` file is not readable by deepblue (it only knows `gcnii_star`).
 
 ## Limits
 
-- **Memory and time.** The global attention is dense: time `O(n² · hidden)` per layer, memory `O(n · hidden)` (the attention works row by row, an `n × n` matrix is never built). The RWSE costs `O(n · K · edges)`. Meant for graphs up to about 2000 nodes; GCNII* and GATII* stay linear in the edges.
+- **Memory and time.** The global attention is dense: time `O(n² · hidden)` per layer, memory `O(n · hidden)` (the attention works row by row, an `n × n` matrix is never built). The RWSE costs `O(n · K · edges)`. Meant for graphs up to about 2000 nodes; GCNII* stays linear in the edges.
 - **No sparse global branch.** Every node sees every node, so the model cannot tell a long-range link from no link by the graph alone; the structure enters through the RWSE and the local branch.
 - **Not checked on real data yet.** The tests check the gradients against finite differences and that the model learns a toy problem (`cargo test --workspace` in `rust/sargo`); the quality on the gligabao datasets is not measured.

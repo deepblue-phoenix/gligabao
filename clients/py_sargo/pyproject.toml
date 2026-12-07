@@ -6,7 +6,7 @@ build-backend = "maturin"
 name = "gligabao-sargo"
 # The version of the repo (VERSION at the repo root): ops/pypi.py stamps it into the staging copy of this file, 0.0.0 here only marks "not built by ops/pypi.py".
 version = "0.0.0"
-description = "The sargo graph models (GCNII*, GATII*, GraphGPS) called in process from Python: no server, no HTTP, no JSON"
+description = "The sargo graph models (GCNII*, GraphGPS) called in process from Python: no server, no HTTP, no JSON"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }

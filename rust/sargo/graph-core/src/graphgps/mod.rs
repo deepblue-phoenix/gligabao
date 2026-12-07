@@ -1,6 +1,6 @@
 //! GraphGPS (Rampášek et al., NeurIPS 2022), the minimal variant: RWSE + a local GCNII* layer + global self-attention. A self-contained model:
 //! its own `Dims`, parameter layout, work buffer, passes and C ABI. It uses `crate::common` (small pure functions, and the GCNII* kernels of
-//! `common/layer.rs`) and nothing of `gcnii/` or `gatii/`.
+//! `common/layer.rs`) and nothing of `gcnii/`.
 //!
 //!   H0     = ReLU(W0 X + b0 + RWSE-MLP(RWSE))                     RWSE: the K-step return probabilities (`rwse.rs`)
 //!   local  = GCNII*-layer(H_{l-1}, H0)                            the GCNII* layer (`workspace.rs`, Â propagation, `common/layer.rs`)

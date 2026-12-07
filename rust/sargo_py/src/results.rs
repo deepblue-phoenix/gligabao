@@ -10,7 +10,7 @@ use sargo::gcnii::link_eval as core_eval;
 use sargo::gcnii::train::Inference as CoreInference;
 use sargo::gcnii::users as core_users;
 
-/// What a call measured, when it was asked to (`metrics=True`): `model` ("gcnii" or "graphgps"; GATII* has no metrics yet, so `metrics` is None),
+/// What a call measured, when it was asked to (`metrics=True`): `model` ("gcnii" or "graphgps"),
 /// `counters` (dict name -> number: calls, nodes, edges, layers, estimated `forward_flops` / `backward_flops`, `encode_ns` / `backward_ns`, and for
 /// training examples `examples`, `correct`, `loss_sum`) and `grads` (dict tensor group -> dict of `count`, `mean`, `l2`, `rms`, `max_abs`,
 /// `non_finite`; empty for an inference, there is no backward pass). The FLOPs are estimates from the shapes, not measured.

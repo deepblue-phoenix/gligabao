@@ -2,7 +2,7 @@
 name = "sargo_py"
 version = "0.1.0"
 edition = "2021"
-description = "Python binding of the sargo graph models (GCNII*, GATII*, GraphGPS), called in process: no HTTP, no JSON"
+description = "Python binding of the sargo graph models (GCNII*, GraphGPS), called in process: no HTTP, no JSON"
 
 # A standalone package (not a member of the sargo workspace): maturin builds it into the `gligabao_sargo._native` module.
 [workspace]

@@ -1,8 +1,8 @@
 # Outputs of the graph models (sargo)
 
-An overview of what the graph models of [sargo](../../rust/sargo/README.md) can output. It holds for **all three models** (GCNII*, GATII*, GraphGPS, chosen with `--model gcnii|gatii|graphgps`): classification, embeddings and link prediction work the same way whichever model is used, because they share the same shape: an input projection, `depth` graph layers that give one embedding per node (`H_depth`, `hidden` floats per node), then a read-out. The code is in `rust/sargo/src/gcnii/` (the std side; the directory is named after the first model but serves all three) and `rust/sargo/graph-core/` (the maths, `no_std`, no allocation).
+An overview of what the graph models of [sargo](../../rust/sargo/README.md) can output. It holds for **both models** (GCNII*, GraphGPS, chosen with `--model gcnii|graphgps`): classification, embeddings and link prediction work the same way whichever model is used, because they share the same shape: an input projection, `depth` graph layers that give one embedding per node (`H_depth`, `hidden` floats per node), then a read-out. The code is in `rust/sargo/src/gcnii/` (the std side; the directory is named after the first model but serves both) and `rust/sargo/graph-core/` (the maths, `no_std`, no allocation).
 
-For the details see [gcnii.md](gcnii.md) (model, training, per-user storage), [gcnii-link.md](gcnii-link.md) and [gcnii-link-head.md](gcnii-link-head.md) (link prediction), [gatii.md](gatii.md), [graphgps.md](graphgps.md).
+For the details see [gcnii.md](gcnii.md) (model, training, per-user storage), [gcnii-link.md](gcnii-link.md) and [gcnii-link-head.md](gcnii-link-head.md) (link prediction), [graphgps.md](graphgps.md).
 
 ## The outputs
 
@@ -79,17 +79,15 @@ The magic of the file says the model and whether it has a link head:
 | Model | No link head | With link head |
 | --- | --- | --- |
 | GCNII* (`gcnii`) | `GCN*` | `GCNL` |
-| GATII* (`gatii`) | `GAT*` | `GATL` |
 | GraphGPS (`graphgps`) | `GPS*` | `GPSL` |
 
 A link head is `hidden + 1` floats after the parameters, the same for every model (`--model` also applies to `train-link` for a new model; with `init` the model of the file is kept). Every model has the classification output; the link head is optional. A later classification training replaces the model and drops its link head. The `GCN*` format is the one of the deepblue engine.
 
-## The three models
+## The two models
 
 | Model (`--model`) | Layer | Extra parameters |
 | --- | --- | --- |
 | `gcnii` (default) | GCNII* with the fixed propagation Â | none |
-| `gatii` | GCNII* with learned graph attention (one GAT head per layer) | an attention vector per layer |
 | `graphgps` | RWSE input, GCNII* layer + global self-attention, LayerNorm, FFN | RWSE MLP, and attention and FFN tensors per layer |
 
 All of them run through `graph-core` (`no_std`, no allocation, C ABI per model); `src/gcnii/engine.rs` picks the model by `Kind`.

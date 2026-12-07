@@ -1,19 +1,17 @@
-//! Picks which `graph-core` model runs. `graph-core` has three independent models (`gcnii`, `gatii`, `graphgps`) and no dispatch of its
+//! Picks which `graph-core` model runs. `graph-core` has two independent models (`gcnii`, `graphgps`) and no dispatch of its
 //! own: this is the dispatch, on the `std` side. Every method only forwards to the model of the `Kind`; nothing of a model's maths is here.
 
 use graph_core::common::input::{Gradients, Input, LinkGradients, LinkTask};
 use graph_core::common::rng::Rng;
 use graph_core::common::error::Error;
 use graph_core::common::metrics::{Clock, GradStat};
-use graph_core::{gatii, gcnii, graphgps};
+use graph_core::{gcnii, graphgps};
 
 /// Which model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// GCNII*: the fixed propagation Â of every layer.
     Gcnii,
-    /// GATII*: learned graph attention in every layer.
-    Gatii,
     /// GraphGPS: RWSE input, per layer a GCNII* layer (local) in parallel with self-attention over all the nodes (global), LayerNorm, FFN.
     GraphGps,
 }
@@ -33,15 +31,11 @@ impl Dims {
     pub fn params_len(&self) -> usize {
         match self.kind {
             Kind::Gcnii => self.gcnii().params_len(),
-            Kind::Gatii => self.gatii().params_len(),
             Kind::GraphGps => self.graphgps().params_len(),
         }
     }
     fn gcnii(&self) -> gcnii::Dims {
         gcnii::Dims { in_features: self.in_features, hidden: self.hidden, depth: self.depth, classes: self.classes }
-    }
-    fn gatii(&self) -> gatii::Dims {
-        gatii::Dims { in_features: self.in_features, hidden: self.hidden, depth: self.depth, classes: self.classes }
     }
     fn graphgps(&self) -> graphgps::Dims {
         graphgps::Dims { in_features: self.in_features, hidden: self.hidden, depth: self.depth, classes: self.classes }
@@ -52,7 +46,6 @@ impl Dims {
 pub fn workspace_len(d: &Dims, n: usize, nnz: usize, training: bool) -> usize {
     match d.kind {
         Kind::Gcnii => gcnii::workspace_len(&d.gcnii(), n, nnz, training),
-        Kind::Gatii => gatii::workspace_len(&d.gatii(), n, nnz, training),
         Kind::GraphGps => graphgps::workspace_len(&d.graphgps(), n, nnz, training),
     }
 }
@@ -61,7 +54,6 @@ pub fn workspace_len(d: &Dims, n: usize, nnz: usize, training: bool) -> usize {
 pub fn init_params(d: &Dims, rng: &mut Rng, params: &mut [f32]) {
     match d.kind {
         Kind::Gcnii => gcnii::init_params(&d.gcnii(), rng, params),
-        Kind::Gatii => gatii::init_params(&d.gatii(), rng, params),
         Kind::GraphGps => graphgps::init_params(&d.graphgps(), rng, params),
     }
 }
@@ -72,7 +64,7 @@ pub fn now_ns() -> u64 {
     START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
 }
 
-/// The metrics of a `Workspace` (GATII* has none yet).
+/// The metrics of a `Workspace`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Metrics {
     Gcnii(gcnii::Metrics),
@@ -125,7 +117,6 @@ pub fn merge_opt(a: Option<Metrics>, b: Option<Metrics>) -> Option<Metrics> {
 /// The work buffer of the model of the `Kind`.
 pub enum Workspace<'a> {
     Gcnii(gcnii::Workspace<'a>),
-    Gatii(gatii::Workspace<'a>),
     GraphGps(graphgps::Workspace<'a>),
 }
 
@@ -133,7 +124,6 @@ macro_rules! each {
     ($self:ident, $w:ident => $e:expr) => {
         match $self {
             Workspace::Gcnii($w) => $e,
-            Workspace::Gatii($w) => $e,
             Workspace::GraphGps($w) => $e,
         }
     };
@@ -143,16 +133,14 @@ impl<'a> Workspace<'a> {
     pub fn new(d: Dims, n: usize, nnz: usize, training: bool, buf: &'a mut [f32]) -> Result<Workspace<'a>, Error> {
         Ok(match d.kind {
             Kind::Gcnii => Workspace::Gcnii(gcnii::Workspace::new(d.gcnii(), n, nnz, training, buf)?),
-            Kind::Gatii => Workspace::Gatii(gatii::Workspace::new(d.gatii(), n, nnz, training, buf)?),
             Kind::GraphGps => Workspace::GraphGps(graphgps::Workspace::new(d.graphgps(), n, nnz, training, buf)?),
         })
     }
-    /// Turns the metrics on for the passes that follow, timed with `clock` if given. GATII* ignores it.
+    /// Turns the metrics on for the passes that follow, timed with `clock` if given.
     pub fn enable_metrics(&mut self, clock: Option<Clock>) {
         match self {
             Workspace::Gcnii(w) => w.enable_metrics(clock),
             Workspace::GraphGps(w) => w.enable_metrics(clock),
-            Workspace::Gatii(_) => {}
         }
     }
     /// What was recorded since `enable_metrics`; `None` if they are off or the model has none.
@@ -160,7 +148,6 @@ impl<'a> Workspace<'a> {
         match self {
             Workspace::Gcnii(w) => w.metrics().copied().map(Metrics::Gcnii),
             Workspace::GraphGps(w) => w.metrics().copied().map(Metrics::GraphGps),
-            Workspace::Gatii(_) => None,
         }
     }
     pub fn pooled(&self) -> &[f32] {

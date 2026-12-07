@@ -1,6 +1,6 @@
 # Training metrics (sargo, sargo_py)
 
-How to measure a training run of the graph models (GCNII*, GraphGPS; GATII* has no metrics yet): throughput, estimated FLOPs, time per pass and the gradient statistics, summed over all the steps of the run. For what the numbers mean and the rules they follow (off by default, never in a loop, the clock is given by the embedder) see [metrics.md](metrics.md).
+How to measure a training run of the graph models (GCNII*, GraphGPS): throughput, estimated FLOPs, time per pass and the gradient statistics, summed over all the steps of the run. For what the numbers mean and the rules they follow (off by default, never in a loop, the clock is given by the embedder) see [metrics.md](metrics.md).
 
 ## Turning it on
 
@@ -61,7 +61,6 @@ Measuring adds the two clock calls per pass and one sweep over the gradient per 
 
 - Per-epoch snapshots (the totals are cumulative; a client can take differences of two polls).
 - The HTTP `"metrics"` option and the CLI flag.
-- GATII* metrics.
 - Metrics of the evaluation at the end of a training (`evaluate`, `compare_typed`); only the training passes are counted.
 
 ## Files

@@ -1,4 +1,4 @@
-//! What the C ABIs of the models (`gcnii::ffi`, `gatii::ffi`, `graphgps::ffi`) share: the error codes and the graph from raw pointers.
+//! What the C ABIs of the models (`gcnii::ffi`, `graphgps::ffi`) share: the error codes and the graph from raw pointers.
 //! Return codes: 0 success, 1 = bad shape, 2 = work buffer too short, 3 = inference workspace.
 
 use super::error::Error;

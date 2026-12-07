@@ -1,7 +1,7 @@
 //! The `sargo gcnii ...` command line (called from `main.rs` when the first argument is `gcnii`):
 //!
 //!   sargo gcnii train DIR --save FILE [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N]
-//!                     [--hidden N=16] [--depth N=16] [--model gcnii|gatii|graphgps] [--num-classes N]
+//!                     [--hidden N=16] [--depth N=16] [--model gcnii|graphgps] [--num-classes N]
 //!   sargo gcnii eval  DIR --load FILE
 //!   sargo gcnii infer GRAPH.json|- --load FILE [--classes a,b,c]
 //!   sargo gcnii embed DIR|GRAPH.json|- --load FILE --out FILE [--normalize]
@@ -17,7 +17,7 @@
 //! them the grounding) train with `train-link` as they are; `eval-enrich` tests on such graphs with the grounding hidden; `enrich` proposes, for a graph that
 //! was never grounded, the ontology nodes (a graph document too) to attach to each concept.
 //!
-//! `--model` picks the model of a new one: `gcnii` (the default), `gatii` (learned graph attention, the same as `--attention`) or `graphgps`
+//! `--model` picks the model of a new one: `gcnii` (the default), or `graphgps`
 //! (RWSE + a GCNII* layer and a global self-attention per layer, `graph-core/src/graphgps`). The weights file tells the model to the other commands.
 //!
 //! `train-link` trains the link-prediction head (`link_train.rs`), next to the classification training: from a model trained with `train`
@@ -53,7 +53,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "usage: sargo gcnii train DIR --save FILE [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16] [--model gcnii|gatii|graphgps] [--num-classes N]
+pub const USAGE: &str = "usage: sargo gcnii train DIR --save FILE [--epochs N=30] [--lr X=0.01] [--batch N=4] [--seed N] [--hidden N=16] [--depth N=16] [--model gcnii|graphgps] [--num-classes N]
        sargo gcnii eval DIR --load FILE
        sargo gcnii infer GRAPH.json|- --load FILE [--classes a,b,c]
        sargo gcnii embed DIR|GRAPH.json|- --load FILE --out FILE [--normalize]
@@ -82,7 +82,7 @@ fn parse_args(args: &[String]) -> Result<(Vec<String>, HashMap<String, String>),
     let mut it = args.iter().peekable();
     while let Some(arg) = it.next() {
         match arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')).filter(|k| !k.is_empty()) {
-            Some(switch @ ("normalize" | "attention")) => {
+            Some(switch @ "normalize") => {
                 flags.insert(switch.to_string(), "true".to_string());
             }
             Some(key) => {
@@ -112,10 +112,9 @@ fn flag_opt(flags: &HashMap<String, String>, key: &str) -> Result<Option<usize>,
     })
 }
 
-/// `--normalize` and `--attention` are switches without a value.
-/// The model kind of the flags: `--model` (a name) and `--attention` (the older flag for GATII*).
+/// The model kind of the flags: `--model` (a name).
 fn flag_kind(flags: &HashMap<String, String>) -> Result<Kind, String> {
-    kind_of_request(flags.get("model").map(String::as_str), flag_switch(flags, "attention"))
+    kind_of_request(flags.get("model").map(String::as_str))
 }
 
 fn flag_switch(flags: &HashMap<String, String>, key: &str) -> bool {

@@ -82,7 +82,7 @@ pub struct TrainOptions {
     pub batch: usize,
     pub hidden: usize,
     pub depth: usize,
-    /// The model: GCNII* (the default), GATII* (`--model gatii`, or `--attention`) or GraphGPS (`--model graphgps`).
+    /// The model: GCNII* (the default) or GraphGPS (`--model graphgps`).
     pub kind: Kind,
     pub seed: u64,
     /// `--grad-stats K`: one `@grad` line per K steps (None = off, nothing is computed).
@@ -345,7 +345,7 @@ pub fn classify(model: &GcniiStar, graph: &Graph, classes: &[String]) -> Inferen
     inference(model.logits(graph, &model.vocab.initial_matrix(graph)), graph, classes)
 }
 
-/// `classify`, and the metrics of the forward pass (`None` for GATII*).
+/// `classify`, and the metrics of the forward pass.
 pub fn classify_measured(model: &GcniiStar, graph: &Graph, classes: &[String]) -> (Inference, Option<Metrics>) {
     let (logits, metrics) = model.logits_measured(graph, &model.vocab.initial_matrix(graph));
     (inference(logits, graph, classes), metrics)
@@ -418,30 +418,6 @@ mod tests {
     }
 
     #[test]
-    fn attention_model_learns_and_roundtrips_through_a_weights_file() {
-        let (data, classes) = samples();
-        let opts = TrainOptions {
-            epochs: 200,
-            lr: 0.05,
-            batch: 4,
-            hidden: 8,
-            depth: 3,
-            kind: Kind::Gatii,
-            seed: 7,
-            grad_stats: None,
-            grad_map: None,
-            metrics: false,
-        };
-        let model = train(&data, &classes, &opts);
-        assert_eq!(model.cfg.kind, Kind::Gatii);
-        let (acc, _) = evaluate(&model, &data).unwrap();
-        assert!(acc > 0.9, "accuracy {acc}");
-        let back = super::super::weights::decode(&super::super::weights::encode(&model)).unwrap();
-        assert_eq!(back.cfg.kind, Kind::Gatii);
-        assert_eq!(back.params, model.params);
-    }
-
-    #[test]
     fn learns_a_toy_problem() {
         let (data, classes) = samples();
         let opts = TrainOptions {
@@ -470,7 +446,7 @@ mod tests {
     fn classify_measured_is_classify_plus_metrics() {
         use super::super::model::tests::setup_with;
         let classes = vec!["a".to_string(), "b".to_string(), "c".to_string()];
-        for (kind, has) in [(Kind::Gcnii, true), (Kind::GraphGps, true), (Kind::Gatii, false)] {
+        for (kind, has) in [(Kind::Gcnii, true), (Kind::GraphGps, true)] {
             let (m, g, _) = setup_with(kind);
             let (typed, metrics) = classify_measured(&m, &g, &classes);
             assert_eq!(typed, classify(&m, &g, &classes));
@@ -487,7 +463,7 @@ mod tests {
     #[test]
     fn training_with_metrics_sums_the_passes_and_only_then() {
         let (data, classes) = samples();
-        for kind in [Kind::Gcnii, Kind::GraphGps, Kind::Gatii] {
+        for kind in [Kind::Gcnii, Kind::GraphGps] {
             let run = |metrics: bool| {
                 let opts = TrainOptions { epochs: 2, lr: 0.05, batch: 4, hidden: 6, depth: 2, kind, seed: 7, grad_stats: None, grad_map: None, metrics };
                 let ctl = TrainControl::default();
@@ -497,10 +473,6 @@ mod tests {
             let (off, on) = (run(false), run(true));
             assert_eq!(off.1, None);
             assert_eq!(off.0.params, on.0.params, "measuring does not change the training");
-            if kind == Kind::Gatii {
-                assert_eq!(on.1, None);
-                continue;
-            }
             let m = on.1.unwrap();
             let c: std::collections::HashMap<_, _> = m.counters().into_iter().collect();
             let n = (2 * data.len()) as f64;

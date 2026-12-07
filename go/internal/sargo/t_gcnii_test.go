@@ -184,23 +184,19 @@ func TestGCNIITrainValidation(t *testing.T) {
 
 func TestGCNIIModelKinds(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		model     string
-		attention bool
-		want      string // "" = refused
+		name  string
+		model string
+		want  string // "" = refused
 	}{
-		{"default", "", false, GCNIIModelGCNII},
-		{"gcnii", GCNIIModelGCNII, false, GCNIIModelGCNII},
-		{"gatii", GCNIIModelGATII, false, GCNIIModelGATII},
-		{"graphgps", GCNIIModelGraphGPS, false, GCNIIModelGraphGPS},
-		{"attention alone is gatii", "", true, GCNIIModelGATII},
-		{"attention with gatii", GCNIIModelGATII, true, GCNIIModelGATII},
-		{"attention with graphgps", GCNIIModelGraphGPS, true, ""},
-		{"unknown name", "transformer", false, ""},
+		{"default", "", GCNIIModelGCNII},
+		{"gcnii", GCNIIModelGCNII, GCNIIModelGCNII},
+		{"gatii is gone", "gatii", ""},
+		{"graphgps", GCNIIModelGraphGPS, GCNIIModelGraphGPS},
+		{"unknown name", "transformer", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := trainRequest()
-			req.Model, req.Attention = tc.model, tc.attention
+			req.Model = tc.model
 			err := req.Validate()
 			if tc.want == "" {
 				if !errors.Is(err, ErrInvalidGCNII) {

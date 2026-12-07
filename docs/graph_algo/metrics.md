@@ -2,7 +2,7 @@
 
 For measuring a training run see [metrics-training.md](metrics-training.md).
 
-Opt-in metrics for GCNII* and GraphGPS: counters, estimated FLOPs, time and gradient statistics. They are off unless asked for, never run inside a loop or a kernel, and do not change the results of a pass. GATII* has no metrics yet. For the crate see [gcnii-core.md](gcnii-core.md).
+Opt-in metrics for GCNII* and GraphGPS: counters, estimated FLOPs, time and gradient statistics. They are off unless asked for, never run inside a loop or a kernel, and do not change the results of a pass. For the crate see [gcnii-core.md](gcnii-core.md).
 
 ## Rules
 
@@ -52,10 +52,10 @@ The statistics are of the gradients as written, so they include the `scale` of t
 ## sargo (std side)
 
 - `gcnii::engine::now_ns()`: the clock handed to graph-core (nanoseconds since the first call, monotonic).
-- `gcnii::engine::Metrics`: an enum over the GCNII* and GraphGPS metrics (`model()`, `counters()`, `grads()`, `merge()`); `merge_opt` adds two optional ones. `Workspace::metrics()` is `None` for GATII*.
+- `gcnii::engine::Metrics`: an enum over the GCNII* and GraphGPS metrics (`model()`, `counters()`, `grads()`, `merge()`); `merge_opt` adds two optional ones. `Workspace::metrics()` is `None` if they are off.
 - Inference: `train::classify_measured` and `embed::embed_measured` are `classify` and `embed` plus `Option<Metrics>`. Only these measure; the plain functions never do.
 - Training: `TrainOptions::metrics` and `LinkOptions::metrics` (default false). When set, every example's passes are measured (`GcniiStar::example_grads_with`, `GcniiStar::link_grads`) and the metrics of each **batch** are added (one lock per batch, not per element) to `TrainControl::metrics()`. A link example is one workspace, so its `encode` and `backward_encoder` are both counted; with `class_weight` the classification example is counted too. Measuring does not change the trained weights (tested).
-- `users::Job::metrics`: the `TrainControl` metrics, live while the job runs (`train_status`) and final when it ends, also for a cancelled or failed job. `None` if the training did not measure, or for GATII*.
+- `users::Job::metrics`: the `TrainControl` metrics, live while the job runs (`train_status`) and final when it ends, also for a cancelled or failed job. `None` if the training did not measure.
 - Not exposed over HTTP or the CLI yet (`options_from_value` and the CLI set `metrics: false`).
 
 ## Python (`gligabao_sargo`)
@@ -75,11 +75,9 @@ job.metrics.grads["head"]["l2"], job.metrics.grads["w1"]["max_abs"]
 - `metrics=False` (the default): nothing is measured, `Inference.metrics` and `Job.metrics` are `None`, `embed` returns the array.
 - `RunMetrics`: `model` (`"gcnii"` or `"graphgps"`), `counters` (dict name -> number), `grads` (dict group -> `count`, `mean`, `l2`, `rms`, `max_abs`, `non_finite`; empty for an inference, which has no backward pass), `to_dict()`.
 - A training's `grads` are summed over all its steps: `mean`, `l2` and `rms` are over every gradient value of the whole run, and `max_abs` is the largest. They are not per step. For a per-step view use the `grad_stats` option of the CLI.
-- For a GATII* model `metrics` is `None` even with the flag.
 
 ## Not done yet
 
-- GATII* metrics.
 - Per-epoch metrics (the totals are cumulative).
 - Metrics in the HTTP API and the CLI.
 - Consumers outside `sargo_py` (the booter).

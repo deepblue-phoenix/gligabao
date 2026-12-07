@@ -1,4 +1,4 @@
-//! The typed API of the graph models (GCNII*, GATII*, GraphGPS), with no JSON and no HTTP: what the HTTP router (`router.rs`, feature `server`)
+//! The typed API of the graph models (GCNII*, GraphGPS), with no JSON and no HTTP: what the HTTP router (`router.rs`, feature `server`)
 //! and the Python binding (`sargo_py`) both run on.
 //!
 //! `Gcnii` holds what a caller may ask a model of: the one global model of `[gcnii] weights` and the per-user models of `[gcnii] models_dir`.

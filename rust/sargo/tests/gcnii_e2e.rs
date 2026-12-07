@@ -1,5 +1,5 @@
 //! End to end: a dataset of 100 labelled graphs (jsonl on disk) -> load -> train -> evaluate on held-out graphs ->
-//! save / load the weights file -> inference, for GCNII*, GATII* (attention) and GraphGPS, then the link head on top.
+//! save / load the weights file -> inference, for GCNII* and GraphGPS, then the link head on top.
 
 use serde_json::{json, Value};
 use sargo::gcnii::dataset::{load_dataset, Sample};
@@ -83,17 +83,12 @@ fn gcnii_star_trains_and_infers_on_100_graphs() {
 }
 
 #[test]
-fn attention_gatii_star_trains_and_infers_on_100_graphs() {
-    train_and_infer(Kind::Gatii);
-}
-
-#[test]
 fn graphgps_trains_and_infers_on_100_graphs() {
     train_and_infer(Kind::GraphGps);
 }
 
 #[test]
-fn link_head_on_the_100_graphs_with_attention() {
+fn link_head_on_the_100_graphs_on_graphgps() {
     let file = dataset_file("link");
     let (all, classes) = load_dataset(&file).unwrap();
     let (train_set, _) = split(all);
@@ -103,7 +98,7 @@ fn link_head_on_the_100_graphs_with_attention() {
         batch: 8,
         hidden: 8,
         depth: 2,
-        kind: Kind::Gatii,
+        kind: Kind::GraphGps,
         seed: 3,
         holdout: 0.3,
         encoder: Encoder::Train,
@@ -111,7 +106,7 @@ fn link_head_on_the_100_graphs_with_attention() {
         metrics: false,
     };
     let model = train_link(&train_set, &classes, None, &opts, None).unwrap().unwrap();
-    assert!(model.link.is_some() && model.cfg.kind == Kind::Gatii);
+    assert!(model.link.is_some() && model.cfg.kind == Kind::GraphGps);
     let wfile = file.with_extension("link.gcnii");
     weights::save(&model, &wfile).unwrap();
     let model = weights::load(&wfile).unwrap();

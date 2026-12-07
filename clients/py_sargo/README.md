@@ -1,6 +1,6 @@
 # gligabao-sargo
 
-The graph models of sargo (GCNII*, GATII* and GraphGPS) called **in process** from Python: the Rust code is loaded into the Python
+The graph models of sargo (GCNII* and GraphGPS) called **in process** from Python: the Rust code is loaded into the Python
 interpreter as an extension module, so there is no server, no HTTP and no JSON. Graphs go in as Python lists or numpy arrays, results
 come out as Python objects and numpy arrays.
 
@@ -17,7 +17,7 @@ sargo = Sargo(models_dir="models")          # one trained model per user id, kep
 path = Graph(4, [(0, 1), (1, 2), (2, 3)])
 clique = Graph(4, np.array([[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]), types=["a", "a", "b", "b"])
 
-sargo.train("alice", [path, clique] * 4, ["path", "clique"] * 4, model="gatii", epochs=30, wait=True)
+sargo.train("alice", [path, clique] * 4, ["path", "clique"] * 4, model="graphgps", epochs=30, wait=True)
 
 res = sargo.infer(path, user_id="alice")
 print(res.class_name, res.probs)            # a float32 numpy array

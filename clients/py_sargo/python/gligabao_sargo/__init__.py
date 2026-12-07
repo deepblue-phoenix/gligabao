@@ -1,4 +1,4 @@
-"""The sargo graph models (GCNII*, GATII*, GraphGPS), called in process.
+"""The sargo graph models (GCNII*, GraphGPS), called in process.
 
     import numpy as np
     from gligabao_sargo import Graph, Sargo

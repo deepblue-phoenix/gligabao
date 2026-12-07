@@ -78,8 +78,8 @@ fn dir_name(user_id: &str) -> String {
     user_id.bytes().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Training options of a request body: every key is optional (`model`, `attention`, `epochs`, `lr`, `batch`, `hidden`, `depth`, `seed`).
-/// `model` is `gcnii` (the default), `gatii` or `graphgps`; `attention: true` is the older way to ask for `gatii`.
+/// Training options of a request body: every key is optional (`model`, `epochs`, `lr`, `batch`, `hidden`, `depth`, `seed`).
+/// `model` is `gcnii` (the default) or `graphgps`.
 pub fn options_from_value(doc: &Value) -> Result<TrainOptions, UserError> {
     let num = |key: &str| -> Result<Option<&Value>, UserError> { Ok(doc.get(key).filter(|v| !v.is_null())) };
     let uint = |key: &str, default: u64, min: u64| -> Result<u64, UserError> {
@@ -112,13 +112,9 @@ pub fn options_from_value(doc: &Value) -> Result<TrainOptions, UserError> {
 fn model_kind(doc: &Value) -> Result<Kind, UserError> {
     let model = match doc.get("model").filter(|v| !v.is_null()) {
         None => None,
-        Some(v) => Some(v.as_str().ok_or((400, "model must be gcnii, gatii or graphgps".to_string()))?),
+        Some(v) => Some(v.as_str().ok_or((400, "model must be gcnii or graphgps".to_string()))?),
     };
-    let attention = match doc.get("attention").filter(|v| !v.is_null()) {
-        None => false,
-        Some(v) => v.as_bool().ok_or((400, "attention must be true or false".to_string()))?,
-    };
-    kind_of_request(model, attention).map_err(|err| (400, err))
+    kind_of_request(model).map_err(|err| (400, err))
 }
 
 /// The numbers a finished training reports: accuracy and loss on the training graphs and, if there were validation graphs, on those; for a
@@ -939,18 +935,13 @@ mod tests {
     }
 
     #[test]
-    fn the_model_is_chosen_by_name_or_by_attention() {
+    fn the_model_is_chosen_by_name() {
         let kind = |body: Value| options_from_value(&body).map(|o| o.kind).map_err(|e| e.0);
         assert_eq!(kind(json!({})), Ok(Kind::Gcnii));
         assert_eq!(kind(json!({"model": "gcnii"})), Ok(Kind::Gcnii));
-        assert_eq!(kind(json!({"model": "gatii"})), Ok(Kind::Gatii));
         assert_eq!(kind(json!({"model": "graphgps"})), Ok(Kind::GraphGps));
-        assert_eq!(kind(json!({"attention": true})), Ok(Kind::Gatii));
-        assert_eq!(kind(json!({"model": "gatii", "attention": true})), Ok(Kind::Gatii));
-        assert_eq!(kind(json!({"model": "graphgps", "attention": false})), Ok(Kind::GraphGps));
-        assert!(kind(json!({"model": "graphgps", "attention": true})).is_err());
         assert!(kind(json!({"model": "transformer"})).is_err());
         assert!(kind(json!({"model": 3})).is_err());
-        assert!(kind(json!({"attention": "yes"})).is_err());
+        assert!(kind(json!({"model": "gatii"})).is_err(), "an unknown model");
     }
 }

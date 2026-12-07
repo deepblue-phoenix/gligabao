@@ -36,13 +36,10 @@ type GCNIITrainRequest struct {
 	Batch      int          `json:"batch,omitempty"`
 	Hidden     int          `json:"hidden,omitempty"`
 	Depth      int          `json:"depth,omitempty"`
-	// Model is the kind of the new model: GCNIIModelGCNII (the default), GCNIIModelGATII (learned graph attention instead of the fixed
-	// propagation, see docs/graph_algo/gatii.md) or GCNIIModelGraphGPS (see docs/graph_algo/graphgps.md). A link training that starts from
-	// the user's model keeps the model's own kind.
-	Model string `json:"model,omitempty"`
-	// Attention is the older way to ask for GCNIIModelGATII: true with another Model is refused.
-	Attention bool    `json:"attention,omitempty"`
-	Seed      *uint64 `json:"seed,omitempty"`
+	// Model is the kind of the new model: GCNIIModelGCNII (the default) or GCNIIModelGraphGPS (see
+	// docs/graph_algo/graphgps.md). A link training that starts from the user's model keeps the model's own kind.
+	Model string  `json:"model,omitempty"`
+	Seed  *uint64 `json:"seed,omitempty"`
 	// Task is GCNIITaskClassify (the default) or GCNIITaskLink: the link-prediction head is trained instead (see the fields below, and
 	// docs/gcnii-link.md). The graphs of a link training need no class (unless ClassWeight > 0).
 	Task string `json:"task,omitempty"`
@@ -65,22 +62,16 @@ const (
 // The kinds of model of a GCNIITrainRequest (Model), the names sargo uses too.
 const (
 	GCNIIModelGCNII    = "gcnii"
-	GCNIIModelGATII    = "gatii"
 	GCNIIModelGraphGPS = "graphgps"
 )
 
-// ModelKindOf is the kind of model a request with model and attention asks for: model, or GATII* when only attention is set, else GCNII*.
-// It does not check the pair; Validate does.
-func ModelKindOf(model string,
-	attention bool) string {
-	switch {
-	case model != "":
+// ModelKindOf is the kind of model a request with this model asks for: model, or GCNII* when it is empty.
+// It does not check the name; Validate does.
+func ModelKindOf(model string) string {
+	if model != "" {
 		return model
-	case attention:
-		return GCNIIModelGATII
-	default:
-		return GCNIIModelGCNII
 	}
+	return GCNIIModelGCNII
 }
 
 // GCNII job states (GCNIIJob.Status).
@@ -274,8 +265,7 @@ func (g GCNIIGraph) Validate() error {
 
 // ModelKind is the kind of model the request asks for (see ModelKindOf).
 func (r *GCNIITrainRequest) ModelKind() string {
-	return ModelKindOf(r.Model,
-		r.Attention)
+	return ModelKindOf(r.Model)
 }
 
 // Validate checks the request: a user, at least one graph, each valid and with a class, and non-negative options.
@@ -283,7 +273,7 @@ func (r *GCNIITrainRequest) Validate() error {
 	if err := validateGCNIIUser(r.UserID); err != nil {
 		return err
 	}
-	if err := validateModel(r.Model, r.Attention); err != nil {
+	if err := validateModel(r.Model); err != nil {
 		return err
 	}
 	if len(r.Graphs) == 0 {
@@ -351,22 +341,15 @@ func validateGCNIIUser(userID string) error {
 	return nil
 }
 
-// validateModel checks the kind of model a training asks for: a known name, and attention only with GATII*.
-func validateModel(model string,
-	attention bool) error {
+// validateModel checks the kind of model a training asks for: a known name.
+func validateModel(model string) error {
 	switch model {
-	case "", GCNIIModelGCNII, GCNIIModelGATII, GCNIIModelGraphGPS:
+	case "", GCNIIModelGCNII, GCNIIModelGraphGPS:
 	default:
-		return invalidGCNII("train: unknown model %q (%s, %s or %s)",
+		return invalidGCNII("train: unknown model %q (%s or %s)",
 			model,
 			GCNIIModelGCNII,
-			GCNIIModelGATII,
 			GCNIIModelGraphGPS)
-	}
-	if attention && model != "" && model != GCNIIModelGATII {
-		return invalidGCNII("train: attention is true only for the model %q, not %q",
-			GCNIIModelGATII,
-			model)
 	}
 	return nil
 }

@@ -1,6 +1,6 @@
-# Learning to ground graphs: the enrichment task (GCNII\*, GATII\*, GraphGPS)
+# Learning to ground graphs: the enrichment task (GCNII\*, GraphGPS)
 
-A graph of concepts can be **grounded** to an ontology: nodes and edges of the ontology are added to it, and the concepts are linked to the ontology nodes they mean. This page is about the reverse use: train a model on graphs that were grounded, so that it can propose the grounding of graphs that never were. It is a task of the three models alike (`gcnii`, `gatii`, `graphgps`); the maths lives in `graph-core` (`common/enrich.rs`), `sargo` only prepares the data. For the link head it reuses see [gcnii-link-head.md](gcnii-link-head.md); for the crate see [gcnii-core.md](gcnii-core.md).
+A graph of concepts can be **grounded** to an ontology: nodes and edges of the ontology are added to it, and the concepts are linked to the ontology nodes they mean. This page is about the reverse use: train a model on graphs that were grounded, so that it can propose the grounding of graphs that never were. It is a task of both models alike (`gcnii`, `graphgps`); the maths lives in `graph-core` (`common/enrich.rs`), `sargo` only prepares the data. For the link head it reuses see [gcnii-link-head.md](gcnii-link-head.md); for the crate see [gcnii-core.md](gcnii-core.md).
 
 ## 1. The two states
 
@@ -71,8 +71,7 @@ per concept (its index in `G`) the `top-k` ontology nodes (their index in `ONTO`
 ## 4. Choosing the model
 
 - **gcnii**: the layers mix only neighbours, and the two parts are separate components, so a concept is embedded from its own neighbourhood and an ontology node from its own. What it can learn is "this kind of neighbourhood goes with that kind of ontology neighbourhood".
-- **graphgps**: the global self-attention lets a concept see the ontology (and the other concepts) in the same pass, the same as at use, where both are in one graph. The better fit when the grounding depends on the whole graph. On a toy task it needed a lower learning rate than gcnii/gatii (0.1 against 0.2 in the tests); a rate that is too high collapses the embeddings to zero (an AUC of exactly 0.5).
-- **gatii**: in between.
+- **graphgps**: the global self-attention lets a concept see the ontology (and the other concepts) in the same pass, the same as at use, where both are in one graph. The better fit when the grounding depends on the whole graph. On a toy task it needed a lower learning rate than gcnii (0.1 against 0.2 in the tests); a rate that is too high collapses the embeddings to zero (an AUC of exactly 0.5).
 
 The head is a diagonal bilinear form on the unit embeddings: the encoder has to put a concept and the ontology node it is grounded to in the same direction. That is learned, but it takes many epochs; the first run to check is `eval-enrich` against the cosine on graphs held out of the training.
 

@@ -1,8 +1,8 @@
 //! GCNII*: a graph classifier (the untied variant of GCNII), trained and run on the CPU. Ported from the
 //! deepblue engine (baby_thinker); only the GCNII* model type is here, the weights files are compatible.
 //!
-//!   engine.rs    picks the `graph-core` model (gcnii, gatii or graphgps) of a `Kind`; graph-core has no dispatch of its own
-//!   model.rs     the model: the `Vec` side of `graph-core` (../../graph-core, the maths: forward, backward, GATII* attention, no_std,
+//!   engine.rs    picks the `graph-core` model (gcnii or graphgps) of a `Kind`; graph-core has no dispatch of its own
+//!   model.rs     the model: the `Vec` side of `graph-core` (../../graph-core, the maths: forward, backward, no_std,
 //!                no allocator), SGD step (immutable, pure functions)
 //!   graph.rs     the graph, its normalized adjacency, the JSON graph document
 //!   features.rs  graph -> initial matrix X, node type vocabulary

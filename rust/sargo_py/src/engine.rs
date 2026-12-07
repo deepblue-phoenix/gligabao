@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 /// global model (inference without a `user_id`), or `Sargo(config="config.toml")` for what the `[gcnii]` section of a sargo config says. The
 /// keyword arguments override the config. With nothing, only what needs no stored model works (nothing: every call raises `NotConfigured`).
 ///
-/// `model` (where a training takes it) is "gcnii", "gatii" or "graphgps".
+/// `model` (where a training takes it) is "gcnii" or "graphgps".
 #[pyclass(frozen, module = "gligabao_sargo")]
 pub struct Sargo {
     gcnii: Gcnii,

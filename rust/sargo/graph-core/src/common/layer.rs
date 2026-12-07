@@ -1,4 +1,4 @@
-//! The parts of GCNII* that GATII* and GraphGPS also use, as pure kernels on slices (every matrix is [features][nodes], row-major):
+//! The parts of GCNII* that GraphGPS also uses, as pure kernels on slices (every matrix is [features][nodes], row-major):
 //! the input projection, the identity-mapping transform of a layer, the mean pooling, the classification head, and the backward of each.
 //! They know nothing of any model's `Dims`, parameter layout or work buffer; the models call them with slices they carve themselves.
 //! The propagation of a layer (Â h, graph attention) is *not* here: it is what the models differ in.

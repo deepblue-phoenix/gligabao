@@ -9,9 +9,6 @@
 //! A model with a link head (`GcniiStar::link`) has the magic `GCNL` instead, and `hidden + 1` more f32 after the parameters (the head
 //! weights, then its bias): the rest of the file is the same, so a `GCN*` file is still what deepblue writes and reads.
 //!
-//! A GATII* model (attention) has the magic `GAT*` (`GATL` with a link head): the same layout, and its parameters include the attention vectors
-//! (`GcniiStar::params`, at the end), so the file is `depth * 2 * hidden` f32 longer than the GCNII* one.
-//!
 //! A GraphGPS model has the magic `GPS*` (`GPSL` with a link head): the same header, and its parameters (after the shared ones) are the RWSE
 //! MLP and the block of every layer (`GcniiStar::param_names`).
 
@@ -28,10 +25,6 @@ pub const MAGIC: [u8; 4] = *b"GCN*";
 /// The magic of a file that also holds a link head.
 pub const MAGIC_LINK: [u8; 4] = *b"GCNL";
 
-/// GATII* (attention) models: the same file with the attention vectors after the parameters; `GATL` also holds a link head.
-pub const MAGIC_ATT: [u8; 4] = *b"GAT*";
-pub const MAGIC_ATT_LINK: [u8; 4] = *b"GATL";
-
 /// GraphGPS models: the same header, the RWSE MLP and the blocks after the shared parameters; `GPSL` also holds a link head.
 pub const MAGIC_GPS: [u8; 4] = *b"GPS*";
 pub const MAGIC_GPS_LINK: [u8; 4] = *b"GPSL";
@@ -41,8 +34,6 @@ fn magic_of(kind: Kind, link: bool) -> [u8; 4] {
     match (kind, link) {
         (Kind::Gcnii, false) => MAGIC,
         (Kind::Gcnii, true) => MAGIC_LINK,
-        (Kind::Gatii, false) => MAGIC_ATT,
-        (Kind::Gatii, true) => MAGIC_ATT_LINK,
         (Kind::GraphGps, false) => MAGIC_GPS,
         (Kind::GraphGps, true) => MAGIC_GPS_LINK,
     }
@@ -50,7 +41,7 @@ fn magic_of(kind: Kind, link: bool) -> [u8; 4] {
 
 /// The kind of a model and whether it holds a link head, from the magic; None for a magic of no model.
 fn kind_of(magic: [u8; 4]) -> Option<(Kind, bool)> {
-    [Kind::Gcnii, Kind::Gatii, Kind::GraphGps]
+    [Kind::Gcnii, Kind::GraphGps]
         .into_iter()
         .flat_map(|kind| [false, true].map(|link| (kind, link)))
         .find(|&(kind, link)| magic_of(kind, link) == magic)
@@ -105,7 +96,7 @@ pub fn load(path: &Path) -> Result<GcniiStar, String> {
 pub fn decode(bytes: &[u8]) -> Result<GcniiStar, String> {
     let (kind, has_link) = match bytes.get(..4).and_then(|m| kind_of([m[0], m[1], m[2], m[3]])) {
         Some(found) if bytes.len() >= HEADER_BYTES + 4 => found,
-        _ => return Err("not a GCNII*/GATII*/GraphGPS weights file (magic GCN*, GCNL, GAT*, GATL, GPS* or GPSL)".to_string()),
+        _ => return Err("not a GCNII*/GraphGPS weights file (magic GCN*, GCNL, GPS* or GPSL)".to_string()),
     };
     let u32_at = |off: usize| -> Result<usize, String> {
         bytes

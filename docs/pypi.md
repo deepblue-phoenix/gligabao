@@ -6,7 +6,7 @@ gligabao is published on PyPI as three packages, so that people who only call gl
 |---|---|---|---|
 | `gligabao` | `clients/py` | the Python client | one pure-Python wheel and an sdist |
 | `gligabao-server` | `clients/py_server` | the server: the Go binary (admin UI embedded) and the default `gligabao.toml` | one wheel per platform |
-| `gligabao-sargo` | `clients/py_sargo` (Python side), `rust/sargo_py` (Rust crate) | the sargo graph models (GCNII\*, GATII\*, GraphGPS) as a Rust extension module, called in process (see [sargo-python.md](sargo-python.md)) | one wheel per platform, built on that platform |
+| `gligabao-sargo` | `clients/py_sargo` (Python side), `rust/sargo_py` (Rust crate) | the sargo graph models (GCNII\*, GraphGPS) as a Rust extension module, called in process (see [sargo-python.md](sargo-python.md)) | one wheel per platform, built on that platform |
 
 ```sh
 pip install gligabao            # the client
