@@ -21,3 +21,5 @@ numpy = "0.23"
 serde_json = "1"
 # The RWSE of GraphGPS (graph-core/src/graphgps/rwse.rs), for `random_walk`.
 graph-core = { path = "../sargo/graph-core" }
+# The Qwen3-Embedding-0.6B Q8_0 engine, for `Qwen3Embedding`.
+qwen3-emb = { path = "../sargo/qwen3-emb" }

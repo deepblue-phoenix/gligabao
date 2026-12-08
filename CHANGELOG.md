@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.279.0] - 2026-12-10
+
+### Added
+- `gligabao_sargo` (`rust/sargo_py`): `Qwen3Embedding(model, tokenizer, max_tokens=512)` exposes the Qwen3-Embedding-0.6B (Q8_0) model in process, with one method, `embed(text, dim=None)`, that returns the L2-normalized float32 numpy embedding (1024 values, or a shorter `dim`).
+
 ## [0.278.0] - 2026-12-10
 
 ### Added

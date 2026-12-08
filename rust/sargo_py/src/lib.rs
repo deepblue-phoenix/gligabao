@@ -9,11 +9,13 @@
 //!   results.rs   the result objects (`Inference`, `RunMetrics`, `LinkPrediction`, `LinkEval`, `Enrichment`, `Job`, `TrainStatus`)
 //!   features.rs  `node_features`: the type vocabulary and the initial matrix X, for debugging
 //!   rwse.rs      `random_walk`: the adjacency, the transition matrix and the RWSE of GraphGPS, for debugging
+//!   embedding.rs `Qwen3Embedding`: the Qwen3-Embedding-0.6B text embedding model, one method `embed`
 //!   engine.rs    `Sargo`: the models of a config / a models directory, and every operation on them
 //!
 //! The GIL is released while a model runs, so other Python threads go on.
 
 mod convert;
+mod embedding;
 mod engine;
 mod features;
 mod graph;
@@ -37,6 +39,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<results::Job>()?;
     m.add_class::<results::TrainStatus>()?;
     m.add_class::<engine::Sargo>()?;
+    m.add_class::<embedding::Qwen3Embedding>()?;
     m.add_class::<features::NodeFeatures>()?;
     m.add_function(wrap_pyfunction!(features::node_features, m)?)?;
     m.add_class::<rwse::RandomWalk>()?;
