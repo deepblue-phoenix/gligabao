@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.276.0] - 2026-12-09
+
+### Added
+
+- sargo `qwen3-emb`: phase 4 of the Qwen3-Embedding-0.6B engine, the scalar forward pass. `qwen3-emb-core` has the 28-layer model (QK-Norm, RoPE, GQA, causal attention, SwiGLU), last-token pooling, final RMSNorm, L2 norm with optional Matryoshka cut, a caller-buffer `Workspace`, and `W8A32` / `W8A8` modes (`matmul_q8_0_f32`); `qwen3-emb` has `ModelFile::load()`. Gate (`./run_qwen3_container.sh gate 4`, `W8A8`, criteria relaxed to layer 0 > 0.9998, final > 0.999 vs BF16 and > 0.9995 vs the Python `Q8_0` check): final cosine 0.9991-0.9993 vs BF16, 0.9996 vs Python, passed on 3 cases.
+- `gate 1` also writes `phase1_q8_final.json` (Python `Q8_0` embeddings).
+
 ## [0.275.0] - 2026-12-08
 
 ### Added

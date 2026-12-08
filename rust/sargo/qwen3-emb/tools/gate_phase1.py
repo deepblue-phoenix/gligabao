@@ -36,17 +36,20 @@ def main():
     with torch.no_grad():
         for name, p in params.items():
             p.copy_(torch.from_numpy(np.array(dequantize(qmm, qstart, qent[name]))))
-    results = []
+    results, embeddings = [], {}
     for i, case in enumerate(ometa["cases"]):
         ids = load_array(omm, ostart, oent[f"case{i}.token_ids"], "<u4").astype(np.int64)
         with torch.no_grad():
             h = model(input_ids=torch.tensor(ids)[None]).last_hidden_state[0, -1]
         emb = torch.nn.functional.normalize(h, dim=0).numpy()
+        embeddings[case["name"]] = emb.tolist()
         ref = np.array(load_array(omm, ostart, oent[f"case{i}.final"], "<f4"))
         results.append({"case": case["name"], "tokens": int(len(ids)), "cosine_final": cosine(emb, ref)})
     ok = all(r["cosine_final"] >= THRESHOLD for r in results)
     out = {"threshold": THRESHOLD, "pass": ok, "cases": results}
     (ARTIFACTS / "phase1_gate.json").write_text(json.dumps(out, indent=2))
+    # the final embeddings, the reference of the phase 4 gate (Rust W8A8 forward vs this float32 forward)
+    (ARTIFACTS / "phase1_q8_final.json").write_text(json.dumps(embeddings))
     print(json.dumps(out, indent=2))
     sys.exit(0 if ok else 1)
 

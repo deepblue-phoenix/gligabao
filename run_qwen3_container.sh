@@ -6,7 +6,7 @@
 #   ./run_qwen3_container.sh fetch                     download the pinned model into rust/sargo/qwen3-emb/artifacts/ (oracle image)
 #   ./run_qwen3_container.sh oracle [tokens]           write artifacts/oracle.bin with the Hugging Face model (oracle image); `tokens`: only add/refresh the token-only cases of an existing oracle.bin
 #   ./run_qwen3_container.sh quantize                  write artifacts/qwen3-emb-0.6b-q8.bin with the Rust quantizer (rust image)
-#   ./run_qwen3_container.sh gate <phase>              the phase gate script (phase 1: oracle image, phases 2 and 3: rust image), e.g. gate 1
+#   ./run_qwen3_container.sh gate <phase>              the phase gate script (phase 1: oracle image, phases 2, 3 and 4: rust image), e.g. gate 1
 #   ./run_qwen3_container.sh phase1                    fetch, oracle, quantize, gate 1, in this order
 #   ./run_qwen3_container.sh phase2                    oracle tokens, gate 2 (needs the artifacts of phase1)
 #   ./run_qwen3_container.sh shell [rust|oracle]       interactive shell in the image, repo mounted at /src
@@ -64,7 +64,7 @@ cmd_gate() {
   local script="rust/sargo/qwen3-emb/tools/gate_phase${phase}.sh"
   [ -f "$script" ] || { echo "no gate script for phase $phase ($script)" >&2; exit 2; }
   case "$phase" in
-    2|3) build_images rust; run_in "$RUST_IMAGE" bash "/src/$script" ;;
+    2|3|4) build_images rust; run_in "$RUST_IMAGE" bash "/src/$script" ;;
     *) build_images oracle; run_in "$ORACLE_IMAGE" bash "/src/$script" ;;
   esac
 }

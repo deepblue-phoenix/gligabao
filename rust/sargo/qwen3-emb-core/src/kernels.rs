@@ -1,6 +1,6 @@
 //! Scalar math kernels of the engine (phase 3): correctness first, no SIMD, no allocation. Every output buffer is an explicit `&mut` argument.
 //!
-//! - `quantize_row_q8_0` / `vec_dot_q8_0` / `matmul_q8_0`: the `W8A8` linear projection, `Y = X W^T`.
+//! - `quantize_row_q8_0` / `vec_dot_q8_0` / `matmul_q8_0`: the `W8A8` linear projection, `Y = X W^T`; `matmul_q8_0_f32`: the `W8A32` variant (phase 4).
 //! - `rms_norm`, `rope_table` + `rope_apply`, `causal_softmax`, `swiglu`.
 
 use crate::q8::{dequantize_block, f16_bits_to_f32, quantize_block, BlockQ8_0};
@@ -49,6 +49,28 @@ pub fn matmul_q8_0(x: &[BlockQ8_0], w: &[BlockQ8_0], k: usize, out: &mut [f32]) 
     }
     x.chunks_exact(kb).zip(out.chunks_exact_mut(n)).for_each(|(xr, orow)| {
         orow.iter_mut().zip(w.chunks_exact(kb)).for_each(|(o, wr)| *o = vec_dot_q8_0(xr, wr));
+    });
+    Ok(())
+}
+
+/// `W8A32` matmul: `out[m, n] = sum_k x[m, k] * w[n, k]` with `x` in `f32` (not quantized) and `w` as `Q8_0` rows (`k / 32` blocks).
+/// Per block the `f32` sum `sum(x * q)` is scaled by `d_w`; only the weights are 8-bit, so it is slower than `matmul_q8_0` but exact in the activations.
+pub fn matmul_q8_0_f32(x: &[f32], w: &[BlockQ8_0], k: usize, out: &mut [f32]) -> Result<(), &'static str> {
+    let kb = k / Q8_BLOCK;
+    if k == 0 || k % Q8_BLOCK != 0 || x.len() % k != 0 || w.len() % kb != 0 {
+        return Err("matmul_q8_0_f32: k must be a positive multiple of 32 and x, w whole rows of k values / k / 32 blocks");
+    }
+    let (m, n) = (x.len() / k, w.len() / kb);
+    if out.len() != m * n {
+        return Err("matmul_q8_0_f32: out must have m * n values");
+    }
+    x.chunks_exact(k).zip(out.chunks_exact_mut(n)).for_each(|(xr, orow)| {
+        orow.iter_mut().zip(w.chunks_exact(kb)).for_each(|(o, wr)| {
+            *o = xr.chunks_exact(Q8_BLOCK).zip(wr.iter()).fold(0.0f32, |acc, (xb, wb)| {
+                let (d, qs) = (wb.d, wb.qs);
+                acc + xb.iter().zip(qs.iter()).map(|(a, q)| a * *q as f32).sum::<f32>() * f16_bits_to_f32(d)
+            });
+        });
     });
     Ok(())
 }
@@ -174,6 +196,25 @@ mod tests {
             })
         });
         assert!(matmul_q8_0(&xb, &wb, k, &mut out[..5]).is_err());
+    }
+
+    #[test]
+    fn matmul_f32_activations_is_closer_than_w8a8() {
+        let (m, n, k) = (3, 4, 64);
+        let (xf, wf) = (ramp(m * k, 0.03), ramp(n * k, 0.01));
+        let mut wb = vec![BlockQ8_0 { d: 0, qs: [0; 32] }; n * 2];
+        quantize_row_q8_0(&wf, &mut wb).unwrap();
+        let mut wd = vec![0.0; n * k];
+        dequantize_row_q8_0(&wb, &mut wd).unwrap();
+        let mut out = vec![0.0; m * n];
+        matmul_q8_0_f32(&xf, &wb, k, &mut out).unwrap();
+        (0..m).for_each(|i| {
+            (0..n).for_each(|j| {
+                let want: f32 = (0..k).map(|t| xf[i * k + t] * wd[j * k + t]).sum();
+                assert!((out[i * n + j] - want).abs() < 1e-3 * want.abs().max(1.0), "({i},{j})");
+            })
+        });
+        assert!(matmul_q8_0_f32(&xf, &wb, k, &mut out[..5]).is_err());
     }
 
     #[test]

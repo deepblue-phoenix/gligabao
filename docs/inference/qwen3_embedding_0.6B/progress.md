@@ -103,13 +103,35 @@ Open problems: none for this phase; SIMD and the parallel loop come in phase 5.
 
 ## Phase 4: Full 28-Layer Forward Pass & Pooling
 
-Status: `not started`
+Status: `done` for cases 0-2 (case 3, 2048 tokens, not run: scalar engine too slow)
 
-- [ ] Single-layer forward (QK-Norm, RoPE, GQA, causal mask, SwiGLU)
-- [ ] 28-layer loop, last-token pooling, final RMSNorm, L2 norm (optional Matryoshka slicing)
-- [ ] Gate: layers 0 / 14 / 27 and final vs `oracle.bin`: layer 0 cosine > 0.9999; final > 0.9995 vs BF16 and > 0.9999 vs Phase 1 Python `Q8_0`
+- [x] Single-layer forward (QK-Norm, RoPE, GQA, causal mask, SwiGLU): `qwen3-emb-core/src/model.rs` (`attention_block`, `mlp_block`, `layer_forward`)
+- [x] 28-layer loop (`forward_hidden`), last-token pooling, final RMSNorm, L2 norm, Matryoshka slicing (`pool`, `embed`; `out.len()` = dimension)
+- [x] `Workspace` carved from caller buffers; loader `ModelFile::load()` (shapes checked) gives the core `Weights`
+- [x] Gate (relaxed criteria, see below): layers 0 / 14 / 27 and final vs `oracle.bin`: layer 0 cosine > 0.9998; final > 0.999 vs BF16 and > 0.9995 vs Phase 1 Python `Q8_0`
 
 Results / notes:
+
+Gate: `qwen3-emb/tests/forward_gate.rs`; rerun `./run_qwen3_container.sh gate 1` (writes `artifacts/phase1_q8_final.json`, the Python `Q8_0` embeddings), then `./run_qwen3_container.sh gate 4`. Cosines over the whole `[T,1024]` tensor (min row cosine is printed too). `QWEN3_GATE_F32=1` also runs `W8A32`; `QWEN3_GATE_CASES=0,1,2,3` adds the 2048-token case.
+
+Gated mode `W8A8`:
+
+| case | layer 0 out (> 0.9998) | layer 14 out | final vs BF16 (> 0.999) | final vs Python Q8_0 (> 0.9995) |
+| --- | --- | --- | --- | --- |
+| query_with_instruct (27) | 0.999900 | 0.999992 | 0.999253 | 0.999647 |
+| document (41) | 0.999901 | 0.999992 | 0.999134 | 0.999609 |
+| multilingual (71) | 0.999890 | 0.999992 | 0.999167 | 0.999586 |
+
+For reference, `W8A32` (activations in `f32`, `ActMode::F32`): final vs BF16 0.999592 / 0.999553 / 0.999545, vs Python `Q8_0` 1.000000 on all three, layer 0 0.99995.
+
+Decision (with the user): the original criteria (0.9999 / 0.9995 / 0.9999) are not reachable with `W8A8`: the activation quantization costs about 4e-4 of cosine. The criteria were relaxed to the values above and `guidence_stages.md` is updated. The forward pass itself is exact (1.000000 vs the Python check with `f32` activations). `layer27_pre_norm` cosine is only ~0.98 (min row 0.94) in every mode: the last layers have huge outlier activations that BF16 rounds; it is printed, not gated, the final embedding is what counts.
+
+Open: case 3 (`code_2048`) not run, to be done once phase 5 lands.
+
+Decisions:
+
+- Batch 1, no padding, last token = `ids.len() - 1`. `Workspace::carve(t, mode, floats, blocks)` sizes: `f32_len(t)`, `block_len(t)`.
+- `matmul_q8_0_f32` added to the kernels for `W8A32`.
 
 ## Phase 5: SIMD Kernels & Parallelism
 

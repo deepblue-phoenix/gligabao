@@ -9,6 +9,7 @@
 extern crate std;
 
 pub mod kernels;
+pub mod model;
 pub mod q8;
 pub mod tokenizer;
 pub mod unicode_tables;
