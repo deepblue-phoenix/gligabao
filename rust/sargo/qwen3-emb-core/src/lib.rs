@@ -8,6 +8,7 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod kernels;
 pub mod q8;
 pub mod tokenizer;
 pub mod unicode_tables;

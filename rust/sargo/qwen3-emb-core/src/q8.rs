@@ -93,6 +93,27 @@ pub fn dequantize_block(b: &BlockQ8_0, out: &mut [f32; Q8_BLOCK]) {
     out.iter_mut().zip(qs.iter()).for_each(|(o, q)| *o = *q as f32 * d);
 }
 
+/// Views model-file bytes as blocks, zero copy. `BlockQ8_0` is packed (alignment 1), so any byte slice whose length is a multiple of 34 is valid.
+pub fn blocks_from_bytes(bytes: &[u8]) -> Result<&[BlockQ8_0], &'static str> {
+    if bytes.len() % BLOCK_BYTES != 0 {
+        return Err("q8: byte length is not a multiple of 34");
+    }
+    // SAFETY: `BlockQ8_0` is `repr(C, packed)` with size 34 and alignment 1, every bit pattern is valid, and the length is a whole number of blocks.
+    Ok(unsafe { core::slice::from_raw_parts(bytes.as_ptr() as *const BlockQ8_0, bytes.len() / BLOCK_BYTES) })
+}
+
+/// Views little-endian `f32` payload bytes as `f32`, zero copy; fails when the bytes are not 4-byte aligned (payloads of the model file are 64-byte aligned).
+pub fn f32_from_bytes(bytes: &[u8]) -> Result<&[f32], &'static str> {
+    if bytes.len() % 4 != 0 || bytes.as_ptr() as usize % 4 != 0 {
+        return Err("f32: bytes are not 4-byte aligned or not a multiple of 4");
+    }
+    if cfg!(target_endian = "big") {
+        return Err("f32: zero-copy view needs a little-endian target");
+    }
+    // SAFETY: alignment and length checked above, every bit pattern is a valid f32.
+    Ok(unsafe { core::slice::from_raw_parts(bytes.as_ptr() as *const f32, bytes.len() / 4) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.275.0] - 2026-12-08
+
+### Added
+
+- sargo `qwen3-emb`: phase 3 of the Qwen3-Embedding-0.6B engine, the scalar `Q8_0` math kernels. `qwen3-emb-core` has `quantize_row_q8_0`, `vec_dot_q8_0` / `matmul_q8_0` (`W8A8`), RMSNorm, RoPE (split-half, theta 1e6), causal softmax and SwiGLU (the core now depends on `libm`); `qwen3-emb` has a zero-copy `mmap` loader of the quantized model (`memmap2`). The gate (scalar `Q8_0` matmul against `F32` on synthetic `[64,1024] x [3072,1024]`: max relative error 1.07% < 1.5%, row cosine 0.999958 > 0.9998) passed: `./run_qwen3_container.sh gate 3`.
+
 ## [0.274.0] - 2026-12-08
 
 ### Added

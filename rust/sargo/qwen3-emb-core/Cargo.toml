@@ -5,3 +5,5 @@ edition = "2021"
 description = "Qwen3-Embedding-0.6B Q8_0 inference engine (no training). no_std, no allocator: all buffers are given by the caller."
 
 [dependencies]
+# expf, sqrtf, sinf, cosf, powf: `core` has none of them.
+libm = "0.2"
