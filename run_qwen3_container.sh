@@ -4,10 +4,11 @@
 #   ./run_qwen3_container.sh build [rust|oracle|all]   build the images (default: all)
 #   ./run_qwen3_container.sh test                      cargo test of qwen3-emb-core and qwen3-emb (rust image)
 #   ./run_qwen3_container.sh fetch                     download the pinned model into rust/sargo/qwen3-emb/artifacts/ (oracle image)
-#   ./run_qwen3_container.sh oracle                    write artifacts/oracle.bin with the Hugging Face model (oracle image)
+#   ./run_qwen3_container.sh oracle [tokens]           write artifacts/oracle.bin with the Hugging Face model (oracle image); `tokens`: only add/refresh the token-only cases of an existing oracle.bin
 #   ./run_qwen3_container.sh quantize                  write artifacts/qwen3-emb-0.6b-q8.bin with the Rust quantizer (rust image)
-#   ./run_qwen3_container.sh gate <phase>              the phase gate script (oracle image), e.g. gate 1
+#   ./run_qwen3_container.sh gate <phase>              the phase gate script (phase 1: oracle image, phase 2: rust image), e.g. gate 1
 #   ./run_qwen3_container.sh phase1                    fetch, oracle, quantize, gate 1, in this order
+#   ./run_qwen3_container.sh phase2                    oracle tokens, gate 2 (needs the artifacts of phase1)
 #   ./run_qwen3_container.sh shell [rust|oracle]       interactive shell in the image, repo mounted at /src
 #
 # The repo is mounted at /src; the Hugging Face cache is the volume qwen3-hf-cache (/hf-cache) and the cargo output
@@ -53,7 +54,7 @@ TOOLS="/src/rust/sargo/qwen3-emb/tools"
 ART="/src/rust/sargo/qwen3-emb/artifacts"
 
 cmd_fetch() { build_images oracle; run_in "$ORACLE_IMAGE" bash -c "cd $TOOLS && python3 fetch_model.py"; }
-cmd_oracle() { build_images oracle; run_in "$ORACLE_IMAGE" bash -c "cd $TOOLS && python3 oracle.py"; }
+cmd_oracle() { build_images oracle; run_in "$ORACLE_IMAGE" bash -c "cd $TOOLS && python3 oracle.py $*"; }
 cmd_quantize() {
   build_images rust
   run_in "$RUST_IMAGE" bash -c "cd /src/rust/sargo && cargo run --release -p qwen3-emb -- quantize $ART/Qwen3-Embedding-0.6B/model.safetensors $ART/qwen3-emb-0.6b-q8.bin"
@@ -62,8 +63,10 @@ cmd_gate() {
   local phase="${1:?usage: gate <phase>}"
   local script="rust/sargo/qwen3-emb/tools/gate_phase${phase}.sh"
   [ -f "$script" ] || { echo "no gate script for phase $phase ($script)" >&2; exit 2; }
-  build_images oracle
-  run_in "$ORACLE_IMAGE" bash "/src/$script"
+  case "$phase" in
+    2) build_images rust; run_in "$RUST_IMAGE" bash "/src/$script" ;;
+    *) build_images oracle; run_in "$ORACLE_IMAGE" bash "/src/$script" ;;
+  esac
 }
 
 cmd="${1:-}"; shift || true
@@ -73,9 +76,10 @@ case "$cmd" in
     build_images rust
     run_in "$RUST_IMAGE" bash -c 'cd /src/rust/sargo && cargo test -p qwen3-emb-core -p qwen3-emb' ;;
   fetch) cmd_fetch ;;
-  oracle) cmd_oracle ;;
+  oracle) cmd_oracle "$@" ;;
   quantize) cmd_quantize ;;
   gate) cmd_gate "$@" ;;
+  phase2) cmd_oracle tokens; cmd_gate 2 ;;
   phase1) cmd_fetch; cmd_oracle; cmd_quantize; cmd_gate 1 ;;
   shell)
     which="${1:-rust}"

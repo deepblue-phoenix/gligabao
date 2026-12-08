@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.274.0] - 2026-12-08
+
+### Added
+
+- sargo `qwen3-emb`: phase 2 of the Qwen3-Embedding-0.6B engine, the byte-level BPE tokenizer. `qwen3-emb-core` (`no_std`, no allocator) has the tokenizer over caller-given tables (the pre-tokenizer of Qwen3's regex written by hand with generated Unicode `\p{L}` / `\p{N}` tables, the BPE merge loop, special tokens, the final `<|endoftext|>`, a left-padding helper); `qwen3-emb` loads `vocab.json`, `merges.txt` and `tokenizer.json`, and has the CLI `qwen3-emb tokenize <model dir> <text>`. The gate (bit-exact token ids against the Hugging Face tokenizer on 27 strings: English, Serbian, Greek, CJK, Hindi/Thai/Arabic, emoji, whitespace, code, special tokens) passed 27/27: `./run_qwen3_container.sh gate 2`.
+- `oracle.py` has token-only cases (`oracle.py tokens` adds them to an existing `oracle.bin` without running the model); the wrapper has `oracle tokens` and `phase2`.
+
 ## [0.273.0] - 2026-12-08
 
 ### Added

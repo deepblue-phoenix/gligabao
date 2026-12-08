@@ -1,6 +1,10 @@
 """Reference oracle: runs the official Qwen3-Embedding-0.6B (Hugging Face transformers, BF16) on 4 canonical inputs and
 dumps token ids, intermediate hidden states and the final embeddings to artifacts/oracle.bin.
 
+Token-only cases (phase 2, tokenizer gate): `tok{i}.token_ids [T] u32` for each entry of `token_cases` in the metadata (no model run).
+
+Run `python3 oracle.py tokens` to add or refresh only the token-only cases of an existing oracle.bin (no model run).
+
 Per case i (all float32 values of the BF16 run, batch 1, no padding):
   case{i}.token_ids [T] u32          ids including the final <|endoftext|>
   case{i}.embed_tokens [T,1024]      output of the embedding lookup
@@ -12,12 +16,13 @@ Per case i (all float32 values of the BF16 run, batch 1, no padding):
   case{i}.final [1024]               L2-normalized embedding (what the model returns)
 """
 import sys
+import unicodedata
 
 import numpy as np
 import torch
 from transformers import AutoModel, AutoTokenizer
 
-from q3bin import DEFAULT_REVISION, MODEL_DIR, ORACLE_BIN, write_container
+from q3bin import DEFAULT_REVISION, MODEL_DIR, ORACLE_BIN, load_array, read_container, write_container
 
 EOS_ID = 151643
 TASK = "Given a web search query, retrieve relevant passages that answer the query"
@@ -58,6 +63,36 @@ def cases(tok):
     ]
 
 
+def token_cases():
+    """Strings for the tokenizer gate only (English, Serbian Cyrillic/Latin, Greek, CJK, Hindi/Thai/Arabic, emoji, whitespace, code, special tokens).
+    All are NFC (the Rust tokenizer does not normalize)."""
+    return [
+        ("english", "The quick brown fox jumps over the lazy dog. It's 5 o'clock; we'll see what they've done, I'm sure."),
+        ("contractions", "DON'T you'LL I'M we'Ve She'S it'd 'tis rock'n'roll 'sup"),
+        ("numbers", "Pi is 3.14159, the year 2024, 1,000,000 items, ٣٤٥ and ½ and ²³ and 1e-9."),
+        ("serbian_cyrillic", "Српски језик је званични језик у Србији. Љубав, њива, ђак, џеп, Ћирило и Методије."),
+        ("serbian_latin", "Srpski jezik: šuma, čaša, ćup, žaba, đak, Đorđe, dž, lj, nj."),
+        ("greek", "Η ελληνική γλώσσα μιλιέται εδώ και πάνω από 3000 χρόνια. Αθήνα, Θεσσαλονίκη, ΣΑΣ."),
+        ("chinese", "我爱北京天安门，天安门上太阳升。今天天气很好！"),
+        ("japanese_korean", "東京は日本の首都です。ひらがな、カタカナ、漢字。한국어는 한글로 씁니다."),
+        ("hindi_thai_arabic", "हिन्दी भाषा बहुत सुंदर है। ภาษาไทยไม่มีช่องว่างระหว่างคำ مرحبا بالعالم"),
+        ("emoji", "Hello 🌍, world! 🚀🚀 👨\u200d👩\u200d👧 🇷🇸 ❤️ 😀😃😄 ✔"),
+        ("whitespace_runs", "a  b   c    d\t\te \n f \n\n g\r\n\r\nh   \n   i      "),
+        ("whitespace_edges", "   leading and trailing   "),
+        ("unicode_spaces", "a\u00a0b\u3000c\u2003d\u200be\u2028f"),
+        ("newlines_only", "\n\n\n"),
+        ("single_space", " "),
+        ("empty", ""),
+        ("code_python", "def f(x, y=2):\n    if x >= y:\n        return {'a': [1, 2, 3], \"b\": x ** 2}  # comment\n    return None\n"),
+        ("code_other", "<div class=\"a\">{{ user.name | upper }}</div>\nSELECT * FROM t WHERE id = 42 AND name LIKE '%x%';\n#include <stdio.h>\nint main(){return 0;}"),
+        ("url_json", "https://example.com/a/b?c=d&e=f#g {\"k\": [true, false, null], \"n\": -1.5e3}"),
+        ("punctuation", "!!! ??? ... --- ___ ((())) [[]] {{}} @#$%^&*~`|\\/ ,.;:"),
+        ("special_tokens", "<|im_start|>user\nhi<|im_end|>\n<|endoftext|><think>x</think> <tool_call> <|fim_pad|> <|notspecial|>"),
+        ("long_word", "a" * 300 + " " + "xyzzy" * 60),
+        ("mixed_script", "Qwen3 модел 模型 μοντέλο モデル 😀 v1.2.3-beta"),
+    ]
+
+
 def token_ids(tok, text):
     ids = tok(text, add_special_tokens=False)["input_ids"] + [EOS_ID]
     default = tok(text)["input_ids"]
@@ -91,7 +126,32 @@ def run_case(model, ids):
     return cap
 
 
+def token_case_tensors(tok):
+    """(tensors, meta) of the token-only cases."""
+    cs = token_cases()
+    assert all(unicodedata.normalize("NFC", t) == t for _, t in cs), "token cases must be NFC"
+    ids = [token_ids(tok, t) for _, t in cs]
+    tensors = [(f"tok{i}.token_ids", np.array(x, dtype=np.uint32)) for i, x in enumerate(ids)]
+    return tensors, [{"name": n, "text": t, "n_tokens": len(x)} for (n, t), x in zip(cs, ids)]
+
+
+DTYPES = {"f32": np.float32, "u32": np.uint32, "i32": np.int32}
+
+
+def refresh_tokens():
+    """Rewrites oracle.bin with the token-only cases added or refreshed; every other tensor is kept."""
+    tok = AutoTokenizer.from_pretrained(MODEL_DIR)
+    meta, entries, mm, data_start = read_container(ORACLE_BIN, b"QW3ORACL")
+    kept = [(n, np.array(load_array(mm, data_start, e, DTYPES[e["dtype"]]))) for n, e in entries.items() if not n.startswith("tok")]
+    tensors, token_meta = token_case_tensors(tok)
+    meta = {k: v for k, v in meta.items() if k != "tensors"}
+    write_container(ORACLE_BIN, b"QW3ORACL", {**meta, "token_cases": token_meta}, kept + tensors)
+    print(f"wrote {ORACLE_BIN}: {len(token_meta)} token cases")
+
+
 def main():
+    if sys.argv[1:] == ["tokens"]:
+        return refresh_tokens()
     tok = AutoTokenizer.from_pretrained(MODEL_DIR)
     model = AutoModel.from_pretrained(MODEL_DIR, torch_dtype=torch.bfloat16).eval()
     tensors, meta_cases = [], []
@@ -102,8 +162,9 @@ def main():
         tensors.append((f"case{i}.token_ids", np.array(ids, dtype=np.uint32)))
         tensors += [(f"case{i}.{k}", np.ascontiguousarray(v, dtype=np.float32)) for k, v in cap.items()]
         meta_cases.append({"name": name, "text": text, "n_tokens": len(ids)})
-    meta = {"format": "qwen3-emb-oracle", "model": "Qwen/Qwen3-Embedding-0.6B", "revision": DEFAULT_REVISION, "dtype": "bfloat16", "cases": meta_cases}
-    write_container(ORACLE_BIN, b"QW3ORACL", meta, tensors)
+    token_tensors, token_meta = token_case_tensors(tok)
+    meta = {"format": "qwen3-emb-oracle", "model": "Qwen/Qwen3-Embedding-0.6B", "revision": DEFAULT_REVISION, "dtype": "bfloat16", "cases": meta_cases, "token_cases": token_meta}
+    write_container(ORACLE_BIN, b"QW3ORACL", meta, tensors + token_tensors)
     print(f"wrote {ORACLE_BIN}")
 
 

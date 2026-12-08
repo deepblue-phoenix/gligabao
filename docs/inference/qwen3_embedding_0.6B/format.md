@@ -36,8 +36,10 @@ Metadata: `model`, `revision` (the pinned Hugging Face commit), `dtype` (`bfloat
 | `case{i}.final_norm_last` | `f32 [1024]` | final RMSNorm of the last token, before L2 |
 | `case{i}.final` | `f32 [1024]` | L2-normalized embedding |
 
+Token-only cases (phase 2, no model run): metadata `token_cases` (`name`, `text`, `n_tokens`) and per case `i` the tensor `tok{i}.token_ids` (`u32 [T]`, ids including the final `<|endoftext|>`), 23 strings (English, Serbian, Greek, CJK, Hindi/Thai/Arabic, emoji, whitespace, code, special tokens). `python3 oracle.py tokens` refreshes only these.
+
 Cases: `query_with_instruct` (27 tokens), `document` (41), `multilingual` (71: Serbian Cyrillic, Greek, Japanese, emoji), `code_2048` (a generated Python file cut to exactly 2048 tokens).
 
 ## Regenerating
 
-Everything runs in containers (`./run_qwen3_container.sh help`), artifacts go to `rust/sargo/qwen3-emb/artifacts/` (not committed): `fetch` (pinned model), `oracle`, `quantize`, `gate 1`, or all four with `phase1`.
+Everything runs in containers (`./run_qwen3_container.sh help`), artifacts go to `rust/sargo/qwen3-emb/artifacts/` (not committed): `fetch` (pinned model), `oracle`, `quantize`, `gate 1`, or all four with `phase1`; `oracle tokens` and `gate 2` (or `phase2`) for the tokenizer.

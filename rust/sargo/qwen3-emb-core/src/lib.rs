@@ -9,6 +9,8 @@
 extern crate std;
 
 pub mod q8;
+pub mod tokenizer;
+pub mod unicode_tables;
 
 /// Model dimensions of Qwen3-Embedding-0.6B (every one is a multiple of `Q8_BLOCK`).
 pub const HIDDEN: usize = 1024;

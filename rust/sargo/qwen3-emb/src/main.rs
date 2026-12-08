@@ -1,4 +1,4 @@
-//! CLI of the engine. Phase 1: `qwen3-emb quantize <model.safetensors> <out.bin>`.
+//! CLI of the engine. `qwen3-emb quantize <model.safetensors> <out.bin>` (phase 1), `qwen3-emb tokenize <model dir> <text>` (phase 2).
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -11,7 +11,12 @@ fn run(args: &[String]) -> Result<(), String> {
             eprintln!("wrote {output}: {} tensors, {:.1} MB of payload", entries.len(), bytes as f64 / 1e6);
             Ok(())
         }
-        _ => Err("usage: qwen3-emb quantize <model.safetensors> <qwen3-emb-0.6b-q8.bin>".to_string()),
+        [cmd, dir, text] if cmd == "tokenize" => {
+            let ids = qwen3_emb::tokenizer::load(Path::new(dir))?.encode(text)?;
+            println!("{ids:?}");
+            Ok(())
+        }
+        _ => Err("usage: qwen3-emb quantize <model.safetensors> <qwen3-emb-0.6b-q8.bin>\n       qwen3-emb tokenize <model dir> <text>".to_string()),
     }
 }
 
