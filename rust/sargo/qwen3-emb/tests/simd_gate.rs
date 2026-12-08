@@ -1,4 +1,4 @@
-//! Phase 5 gate, part 2: the end-to-end embedding of every SIMD level of this CPU (on all `rayon` threads) against the scalar,
+//! Phase 5 gate, part 2: the end-to-end embedding of every SIMD level of this CPU (on all pool threads) against the scalar,
 //! single-threaded engine and against the references of phase 4, on the oracle cases.
 //!
 //! The criterion of `guidence_stages.md` is "cosine vs the scalar engine > 0.99999". It is printed (`W8A8`, every level, `ORIGINAL`) but
@@ -15,6 +15,7 @@ use std::time::Instant;
 
 use qwen3_emb::container::Container;
 use qwen3_emb::exec;
+use qwen3_emb_core::isa::Parallel;
 use qwen3_emb::model::ModelFile;
 use qwen3_emb_core::isa::{Exec, Isa};
 use qwen3_emb_core::model::{embed, embed_lookup, layer_forward, pool, ActMode, Weights, Workspace};
@@ -63,7 +64,7 @@ fn every_simd_level_matches_the_references() {
     let cases: Vec<usize> = std::env::var("QWEN3_GATE_CASES")
         .map(|s| s.split(',').map(|c| c.parse().unwrap()).collect())
         .unwrap_or_else(|_| vec![0, 1, 2]);
-    eprintln!("levels: {:?}, rayon threads: {}", Isa::all_supported().map(|i| i.kind()).collect::<Vec<_>>(), rayon::current_num_threads());
+    eprintln!("levels: {:?}, pool threads: {}", Isa::all_supported().map(|i| i.kind()).collect::<Vec<_>>(), qwen3_emb::exec::pool().threads());
 
     let mut failures = Vec::new();
     for i in cases {
@@ -83,7 +84,7 @@ fn every_simd_level_matches_the_references() {
             let f32_mode = run(&w, &ids, ActMode::F32, exec::with_isa(isa), false);
             let (vs_scalar, vs_bf16, vs_py, vs_scalar_f32) = (cosine(&q8, &scalar_q8), cosine(&q8, &bf16), cosine(&q8, &py_emb), cosine(&f32_mode, &scalar_f32));
             eprintln!(
-                "case {i} {:?} + rayon, W8A8 {elapsed:.2?}: vs scalar {vs_scalar:.7} (ORIGINAL criterion > 0.99999), vs BF16 {vs_bf16:.6} (> 0.999), vs Python Q8_0 {vs_py:.6} (> 0.9995); W8A32 vs scalar {vs_scalar_f32:.9} (> 0.99999)",
+                "case {i} {:?} + pool, W8A8 {elapsed:.2?}: vs scalar {vs_scalar:.7} (ORIGINAL criterion > 0.99999), vs BF16 {vs_bf16:.6} (> 0.999), vs Python Q8_0 {vs_py:.6} (> 0.9995); W8A32 vs scalar {vs_scalar_f32:.9} (> 0.99999)",
                 isa.kind()
             );
             [(vs_bf16, 0.999, "vs BF16"), (vs_py, 0.9995, "vs Python Q8_0"), (vs_scalar_f32, 0.99999, "W8A32 vs scalar")]

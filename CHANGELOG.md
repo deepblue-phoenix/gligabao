@@ -5,6 +5,14 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.278.0] - 2026-12-10
+
+### Added
+- `qwen3-emb`: reusable `Embedder` (buffers allocated once, 0 heap allocations per embedding), a `criterion` benchmark, and the phase 6 gates (allocations, SciFact nDCG@10 against BF16, latency); `run_qwen3_container.sh bench` and `retrieval-baseline`.
+
+### Changed
+- `qwen3-emb` runs its kernels on its own thread pool instead of `rayon` (`QWEN3_THREADS` sets the size; `RAYON_NUM_THREADS` no longer applies).
+
 ## [0.277.0] - 2026-12-09
 
 ### Added

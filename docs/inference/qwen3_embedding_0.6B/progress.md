@@ -174,11 +174,35 @@ Open problems: see `leftover_tasks/2026-12-09-qwen3-emb-simd-limits.md` (VNNI no
 
 ## Phase 6: Benchmarking, Packaging & Integration Harness
 
-Status: `not started`
+Status: `in progress` (zero-allocation gate passed; benchmark done up to 1,024 tokens; retrieval evaluation written but **not run**; latency criteria **not met**)
 
-- [ ] `Workspace` arena (zero heap allocations per `embed()`)
-- [ ] `criterion` benchmarks (64 / 512 / 2,048 / 8,192 tokens, batch 1 and 8)
-- [ ] BeIR subset retrieval evaluation (nDCG@10)
-- [ ] Gate: 0 allocations after init; nDCG@10 within +-0.002 of BF16; < 6 ms (64 tokens), < 35 ms (512 tokens)
+- [x] `Embedder` (`qwen3-emb/src/embedder.rs`): the `Workspace` buffers are allocated once, every `embed` / `embed_batch` carves them again. Own thread pool (`qwen3-emb/src/exec.rs`) instead of `rayon`.
+- [x] `criterion` benchmark `qwen3-emb/benches/embed.rs` (p50/p99, tokens/s, batch 1 and 8). Scope reduced on request to <= 1,024 tokens (default `64,512,1024`; 2,048 and 8,192 tokens take minutes per call: `QWEN3_BENCH_TOKENS=...`).
+- [ ] BeIR SciFact subset retrieval evaluation: `tools/retrieval_baseline.py` (BF16 baseline, oracle image) and `tests/retrieval_gate.rs` (Q8_0 engine, nDCG@10) are written and compile; **not run** (stopped on request: too slow). Default subset: 40 queries, 200 docs, 256 tokens (`QWEN3_RETR_*`), not the ~5k docs of the original deliverable.
+- [x] Gate part 1: 0 heap allocations per inference (`tests/alloc_gate.rs`).
+- [ ] Gate part 2: nDCG@10 within +-0.002 of BF16: not run.
+- [ ] Gate part 3: < 6 ms (64 tokens), < 35 ms (512 tokens): **not met** (`tests/latency_gate.rs`, prints always, enforces with `QWEN3_LATENCY_ENFORCE=1`).
 
-Results / notes:
+Results / notes (dev machine: i7-10750H, 6 cores / 12 threads, AVX2, no AVX-512; host, not container; `W8A8`):
+
+Allocations: a counting global allocator over all threads sees **0** allocations in 5 `embed()` + 1 `embed_batch(3)` after the `Embedder` is built and one warm-up call (pass criterion: 0). Rerun: `./run_qwen3_container.sh gate 6` (needs `retrieval/`) or `cargo test --release -p qwen3-emb --test alloc_gate -- --ignored --nocapture`. Using `rayon` this test failed (7 allocations per `embed()`): a job injected from a non-pool thread goes through a `crossbeam` queue that allocates a block every 63 pushes. The replacement pool allocates only in `Pool::new`. A plain `dhat` run was not used; the counting allocator checks the same thing.
+
+Latency (`cargo bench -p qwen3-emb`, p50; whole table in `artifacts/bench.md`):
+
+| tokens | batch | p50 ms | p99 ms | tokens/s | limit |
+| --- | --- | --- | --- | --- | --- |
+| 64 | 1 | 306 to 336 | 328 to 376 | ~200 | < 6 ms: **not met** (about 50x too slow) |
+| 64 | 8 | 2830 (354 per input) | 2922 | 181 | |
+| 512 | 1 | 2952 | 3173 | 173 | < 35 ms: **not met** (about 85x too slow) |
+| 1024 | 1 | 8019 | 9653 | 128 | |
+
+(The p99 of runs with 11 to 23 calls is basically the max.) The new pool is as fast as `rayon` (306 vs 312 ms at 64 tokens). Batch 8 runs the inputs one after the other (no padding), so it scales linearly.
+
+Why the latency criteria cannot be met by tuning alone: 64 tokens through the 0.44 B non-embedding weights are about 56 GOP (2 per MAC); 6 ms needs ~9 TOPS int8, 35 ms for 512 tokens needs ~13 TOPS. The engine now does ~0.18 TOPS on 6 cores; the AVX2 peak of this CPU is about 1 TOPS, and an 8-core AVX2 CPU has a similar order. So even a perfect kernel is 10x or more short of the criteria. **Please decide**: relax the criteria (e.g. to what AVX-512 VNNI / AMX hardware can do, or to tokens/s), or specify the reference machine. Not relaxed silently.
+
+Decisions:
+
+- `rayon` replaced by `exec::Pool` (condvar + atomics, claim counter with a generation tag so a slow worker never runs a task of a later job; one `run` at a time; threads: `QWEN3_THREADS`, default all). The core's `Parallel` trait did not change.
+- The retrieval texts are cut to `max_tokens` ids on both sides (HF and Rust), last id `<|endoftext|>`. The query uses the `Instruct:` prefix of the model card.
+
+Open problems: run the retrieval baseline and gate (`./run_qwen3_container.sh retrieval-baseline`, then `gate 6`); the latency decision above; 2,048 / 8,192-token benchmarks and the container run of the benchmark are not done.
