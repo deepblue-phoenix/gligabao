@@ -135,15 +135,42 @@ Decisions:
 
 ## Phase 5: SIMD Kernels & Parallelism
 
-Status: `not started`
+Status: `in progress` (x86-64 only, as asked: SSE4.1, AVX2, AVX-512 VNNI; only the 16,384-token RSS run is still open)
 
-- [ ] Runtime dispatch (avx512vnni / avx2 / neon / scalar)
-- [ ] SIMD quantize, RMSNorm, SiLU
-- [ ] `rayon` row/tile parallelism
-- [ ] Online-softmax attention
-- [ ] Gate: `proptest` SIMD vs scalar delta < 1e-5; end-to-end cosine vs scalar > 0.99999; peak RSS < 850 MB at 16,384 tokens
+- [x] Runtime dispatch: `qwen3-emb-core/src/isa.rs` (`Isa`/`IsaKind`: `Scalar`, `Sse41` = ssse3+sse4.1, `Avx2` = avx2+fma+f16c, `Avx512Vnni` = avx512f/bw/vl/vnni; `Isa::detect()`; runtime detection with the core's `detect` feature, which `qwen3-emb` enables). NEON: skipped on request.
+- [x] SIMD kernels (`simd.rs`, dispatch in `kernels.rs` as `*_with`): `vec_dot_q8_0` (`pmaddubsw` at SSE4.1/AVX2, `vpdpbusd` at VNNI), `quantize_row_q8_0` (bit-identical to the scalar one, round half away from zero), RMSNorm, SwiGLU with a vector `exp` (Cephes, ~1 ulp), and the `f32` primitives of attention.
+- [x] Parallelism: the core defines `Parallel` (`run(tasks, f)`) and `Exec` (isa + executor); `qwen3-emb/src/exec.rs` implements it with `rayon`. `matmul_q8_0_with` tiles the output: `m <= 32` rows: all rows x a slice of the weight rows; `m > 32`: 16 x 32 `(row tile, column tile)` chunks. Attention and QK-Norm/RoPE run one task per token row.
+- [x] Online-softmax attention (blocks of 64 keys, running max/sum, no score row longer than 64) and chunked layers: the sequence goes through each block in chunks of 64 tokens, so only the residual stream and the K/V of the current layer grow with `t` (`Workspace::f32_len(t)`: 12 KB per token plus a constant).
+- [x] Gate part 1, `proptest` (`qwen3-emb-core/src/simd_props.rs`, in `cargo test`): every level of the machine vs scalar on normal + outlier inputs: `vec_dot_q8_0` max abs delta < 1e-5 (passes), quantizer bit-identical, matmul with tiles/threads, RMSNorm, SwiGLU, attention primitives. Unit test: online softmax vs naive softmax, all levels, whole sequence and a chunk at offset 100.
+- [x] Gate part 2: end-to-end, with the replacement criterion confirmed by the user (`W8A32` vs scalar > 0.99999, `W8A8` vs BF16 > 0.999 and vs Python `Q8_0` > 0.9995, every level): passed on 3 cases (numbers below; `guidence_stages.md` updated).
+- [ ] Gate part 3: peak RSS < 850 MB at 16,384 tokens: **not run** (about 9-10 minutes on 12 threads, stopped on request; the project optimizes for short inputs). Measured 501 / 520 / 559 MB at 1,024 / 2,048 / 4,096 tokens, about 19 KB per token, extrapolated ~800 MB at 16,384 (under the limit but close). Run it with `./run_qwen3_container.sh gate 5` (or `QWEN3_RSS_TOKENS=16384` on `rss_gate`).
 
-Results / notes:
+Results / notes (dev machine: x86-64, 12 threads, AVX2, no AVX-512; host, not container):
+
+End-to-end (`qwen3-emb/tests/simd_gate.rs`, rerun `./run_qwen3_container.sh gate 5`), cosine of the final embedding:
+
+| case | Sse41 vs scalar | Avx2 vs scalar | noise floor (scalar vs scalar, input x(1 + 1e-7)) | Avx2 vs BF16 (> 0.999) | Avx2 vs Python Q8_0 (> 0.9995) | W8A32, all levels vs scalar (> 0.99999) |
+| --- | --- | --- | --- | --- | --- | --- |
+| query_with_instruct (27) | 0.999628 | 0.999658 | 0.999663 | 0.999319 | 0.999669 | 1.000000000 |
+| document (41) | 0.999633 | 0.999607 | 0.999643 | 0.999127 | 0.999598 | 1.000000000 |
+| multilingual (71) | 0.999650 | 0.999640 | 0.999566 | 0.999233 | 0.999639 | 1.000000000 |
+
+Why the original criterion cannot be met: in `W8A8` the activations are rounded to 8 bit before every projection; any change of the float summation order (SIMD lanes, FMA, vector `exp`) of about 1e-7 flips some of these roundings and the later layers amplify it. The scalar engine against **itself** with the input perturbed by 1e-7 gives the same 0.9996-0.9997 (the "noise floor" column): that is the size of the difference between any two `W8A8` engines that are not bit-identical, and it is as large as the quantization error itself (`W8A32` vs `W8A8`, phase 4: 0.9996). Without the quantization rounding (`W8A32`) the SIMD/threaded engine agrees with the scalar one to 1e-9. The threaded scalar engine (same float order) is bit-identical to the single-threaded one (cosine 1.0000000). All levels also keep the phase 4 gates (vs BF16 > 0.999, vs Python `Q8_0` > 0.9995).
+
+Replacement criterion (confirmed by the user, now in `guidence_stages.md`): `W8A32` SIMD vs scalar > 0.99999 (kernel correctness, measured 1.0), `W8A8` vs BF16 > 0.999 and vs Python `Q8_0` > 0.9995 for every level (as phase 4). The gate test asserts exactly these and prints the original number.
+
+Speed (informational, 12 threads AVX2, `W8A8`, after tuning): case 0 (27 tokens) scalar 1 thread 5.26 s, AVX2 1 thread 0.79 s, AVX2 + rayon 0.15 s; case 1 (41 tokens) 7.96 s / 1.16 s / 0.19 s; case 2 (71 tokens) 13.99 s / 2.02 s / 0.34 s. Long inputs: 1,024 tokens 7.3 s, 4,096 tokens 50.7 s (attention is quadratic: before the tuning of attention (key-block loop outermost over a tile of 16 rows x the 2 GQA heads, 4-key score kernel, register-held weighted sum) and of the matmul (4 weight rows per activation row) these were 10.9 s and 153 s). The phase 6 latency targets (< 6 ms for 64 tokens) are far from met: that is phase 6 work.
+
+Memory: peak RSS (whole process, mapped weights that were touched included) is in the gate part 3 line above.
+
+Decisions:
+
+- The core stays `no_std`: parallelism enters through the `Parallel` trait and the instruction set through `Isa`; `Isa` can only be built by a checked constructor, which is what makes the `unsafe` SIMD calls sound. The default `Workspace` is scalar and single-threaded (`Workspace::with_exec` switches).
+- `Q8_0` values must be within -127..=127 (the quantizer guarantees it; a `-128` in a foreign file would break the `sign` trick of the int8 dot).
+- The `proptest` dev-dependency was needed (fetched, not in the offline cache before); `rayon` is a dependency of `qwen3-emb`.
+- Chunked layer processing changed `Workspace::f32_len` / `block_len` (smaller for long inputs); `attention_block` and `mlp_block` keep their signatures, the phase 4 gate is unchanged (scalar default).
+
+Open problems: see `leftover_tasks/2026-12-09-qwen3-emb-simd-limits.md` (VNNI not run on real hardware, attention speed, ARM).
 
 ## Phase 6: Benchmarking, Packaging & Integration Harness
 

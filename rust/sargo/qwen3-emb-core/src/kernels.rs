@@ -2,7 +2,12 @@
 //!
 //! - `quantize_row_q8_0` / `vec_dot_q8_0` / `matmul_q8_0`: the `W8A8` linear projection, `Y = X W^T`; `matmul_q8_0_f32`: the `W8A32` variant (phase 4).
 //! - `rms_norm`, `rope_table` + `rope_apply`, `causal_softmax`, `swiglu`.
+//!
+//! Phase 5: the `*_with` functions run a kernel at the instruction set level of an `Isa` (`isa.rs`; SSE4.1, AVX2, AVX-512 VNNI on x86-64,
+//! kernels in `simd.rs`) and `matmul_q8_0_with` also spreads the work over an `Exec`'s threads. The functions without `_with` are the scalar
+//! reference the `_with` ones are tested against (`Isa::SCALAR` gives exactly them).
 
+use crate::isa::{Exec, Isa, IsaKind, Shared};
 use crate::q8::{dequantize_block, f16_bits_to_f32, quantize_block, BlockQ8_0};
 use crate::{Q8_BLOCK, RMS_EPS, ROPE_THETA};
 
@@ -147,6 +152,199 @@ pub fn swiglu(gate: &[f32], up: &[f32], out: &mut [f32]) -> Result<(), &'static 
     }
     out.iter_mut().zip(gate.iter().zip(up.iter())).for_each(|(o, (g, u))| *o = silu(*g) * u);
     Ok(())
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------
+// Phase 5: dispatch by instruction set level, tiled parallel matmul
+
+/// `quantize_row_q8_0` at the level of `isa`; the result is bit-identical to the scalar one for finite inputs.
+pub fn quantize_row_q8_0_with(isa: Isa, x: &[f32], out: &mut [BlockQ8_0]) -> Result<(), &'static str> {
+    if x.len() % Q8_BLOCK != 0 || out.len() != x.len() / Q8_BLOCK {
+        return Err("quantize_row_q8_0: x must be a multiple of 32 and out must have x.len() / 32 blocks");
+    }
+    match isa.kind() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY (all arms): an `Isa` of a level exists only when the CPU has that level's features.
+        IsaKind::Sse41 => Ok(unsafe { crate::simd::quantize_sse41(x, out) }),
+        #[cfg(target_arch = "x86_64")]
+        IsaKind::Avx2 | IsaKind::Avx512Vnni => Ok(unsafe { crate::simd::quantize_avx2(x, out) }),
+        _ => quantize_row_q8_0(x, out),
+    }
+}
+
+/// `vec_dot_q8_0` at the level of `isa`. The `i8` products are summed exactly; only the `f32` accumulation order differs from the scalar one.
+pub fn vec_dot_q8_0_with(isa: Isa, x: &[BlockQ8_0], w: &[BlockQ8_0]) -> f32 {
+    let n = x.len().min(w.len());
+    #[cfg(target_arch = "x86_64")]
+    if let Some(dot) = crate::simd::dot_fn(isa) {
+        return dot(&x[..n], &w[..n]);
+    }
+    vec_dot_q8_0(&x[..n], &w[..n])
+}
+
+/// `matmul_q8_0` at the level of `isa`, with the work split over the threads of `exec`: tiles of output rows (`m <= 32`: all `m` rows
+/// by a slice of the `n` weight rows) or cache-blocked `(row tile, column tile)` chunks (`m > 32`). Same shape rules as `matmul_q8_0`.
+pub fn matmul_q8_0_with(exec: &Exec, x: &[BlockQ8_0], w: &[BlockQ8_0], k: usize, out: &mut [f32]) -> Result<(), &'static str> {
+    let kb = k / Q8_BLOCK;
+    if k == 0 || k % Q8_BLOCK != 0 || x.len() % kb != 0 || w.len() % kb != 0 {
+        return Err("matmul_q8_0: k must be a positive multiple of 32 and x, w whole rows of k / 32 blocks");
+    }
+    let (m, n) = (x.len() / kb, w.len() / kb);
+    if out.len() != m * n {
+        return Err("matmul_q8_0: out must have m * n values");
+    }
+    if m == 0 || n == 0 {
+        return Ok(());
+    }
+    #[cfg(target_arch = "x86_64")]
+    let simd_dot = crate::simd::dot_fn(exec.isa);
+    #[cfg(not(target_arch = "x86_64"))]
+    let simd_dot: Option<fn(&[BlockQ8_0], &[BlockQ8_0]) -> f32> = None;
+    #[cfg(target_arch = "x86_64")]
+    let simd_dot4 = crate::simd::dot4_fn(exec.isa);
+    #[cfg(not(target_arch = "x86_64"))]
+    let simd_dot4: Option<fn(&[BlockQ8_0], &[BlockQ8_0]) -> [f32; 4]> = None;
+    let dot = move |a: &[BlockQ8_0], b: &[BlockQ8_0]| simd_dot.map_or_else(|| vec_dot_q8_0(a, b), |f| f(a, b));
+    // 4 weight rows at a time when the level has a 4-row kernel, else one by one
+    let dot4 = move |a: &[BlockQ8_0], w4: &[BlockQ8_0]| -> [f32; 4] {
+        simd_dot4.map_or_else(|| core::array::from_fn(|r| dot(a, &w4[r * a.len()..(r + 1) * a.len()])), |f| f(a, w4))
+    };
+    let (row_tile, col_tile) = if m <= 32 {
+        (m, n.div_ceil(exec.par.threads().max(1) * 4).max(4))
+    } else {
+        (16, 32)
+    };
+    let (row_tiles, col_tiles) = (m.div_ceil(row_tile), n.div_ceil(col_tile));
+    let shared = Shared::new(out);
+    exec.par.run(row_tiles * col_tiles, &|task| {
+        let (r0, c0) = ((task / col_tiles) * row_tile, (task % col_tiles) * col_tile);
+        let c1 = (c0 + col_tile).min(n);
+        let c4 = c0 + (c1 - c0) / 4 * 4;
+        (r0..(r0 + row_tile).min(m)).for_each(|i| {
+            let xr = &x[i * kb..(i + 1) * kb];
+            (c0..c4).step_by(4).for_each(|j| {
+                let d = dot4(xr, &w[j * kb..(j + 4) * kb]);
+                // SAFETY: every `(i, j)` belongs to exactly one tile, so no two tasks write the same index.
+                d.iter().enumerate().for_each(|(r, v)| unsafe { shared.write(i * n + j + r, *v) });
+            });
+            (c4..c1).for_each(|j| unsafe { shared.write(i * n + j, dot(xr, &w[j * kb..(j + 1) * kb])) });
+        });
+    });
+    Ok(())
+}
+
+/// `rms_norm` at the level of `isa` (same `f32` operations, the sum of squares is accumulated in lanes).
+pub fn rms_norm_with(isa: Isa, x: &[f32], weight: &[f32], eps: f32, out: &mut [f32]) -> Result<(), &'static str> {
+    if x.is_empty() || weight.len() != x.len() || out.len() != x.len() {
+        return Err("rms_norm: x, weight and out must have the same non-zero length");
+    }
+    match isa.kind() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY (all arms): see `quantize_row_q8_0_with`.
+        IsaKind::Sse41 => Ok(unsafe { crate::simd::rms_norm_sse41(x, weight, eps, out) }),
+        #[cfg(target_arch = "x86_64")]
+        IsaKind::Avx2 | IsaKind::Avx512Vnni => Ok(unsafe { crate::simd::rms_norm_avx2(x, weight, eps, out) }),
+        _ => rms_norm(x, weight, eps, out),
+    }
+}
+
+/// `rms_norm_with` using the model's `eps = 1e-6`.
+pub fn rms_norm_default_with(isa: Isa, x: &[f32], weight: &[f32], out: &mut [f32]) -> Result<(), &'static str> {
+    rms_norm_with(isa, x, weight, RMS_EPS, out)
+}
+
+/// `swiglu` at the level of `isa` (vectorized `exp`, relative error about `1e-7`).
+pub fn swiglu_with(isa: Isa, gate: &[f32], up: &[f32], out: &mut [f32]) -> Result<(), &'static str> {
+    if gate.len() != up.len() || out.len() != gate.len() {
+        return Err("swiglu: gate, up and out must have the same length");
+    }
+    match isa.kind() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY (all arms): see `quantize_row_q8_0_with`.
+        IsaKind::Sse41 => Ok(unsafe { crate::simd::swiglu_sse41(gate, up, out) }),
+        #[cfg(target_arch = "x86_64")]
+        IsaKind::Avx2 | IsaKind::Avx512Vnni => Ok(unsafe { crate::simd::swiglu_avx2(gate, up, out) }),
+        _ => swiglu(gate, up, out),
+    }
+}
+
+/// `sum(a * b)` in `f32` at the level of `isa` (attention scores).
+pub fn dot_f32_with(isa: Isa, a: &[f32], b: &[f32]) -> f32 {
+    match isa.kind() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY (all arms): see `quantize_row_q8_0_with`.
+        IsaKind::Sse41 => unsafe { crate::simd::dot_f32_sse41(a, b) },
+        #[cfg(target_arch = "x86_64")]
+        IsaKind::Avx2 | IsaKind::Avx512Vnni => unsafe { crate::simd::dot_f32_avx2(a, b) },
+        _ => a.iter().zip(b).map(|(x, y)| x * y).sum(),
+    }
+}
+
+/// `o += alpha * v` at the level of `isa` (attention values).
+pub fn axpy_f32_with(isa: Isa, alpha: f32, v: &[f32], o: &mut [f32]) {
+    match isa.kind() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY (all arms): see `quantize_row_q8_0_with`.
+        IsaKind::Sse41 => unsafe { crate::simd::axpy_f32_sse41(alpha, v, o) },
+        #[cfg(target_arch = "x86_64")]
+        IsaKind::Avx2 | IsaKind::Avx512Vnni => unsafe { crate::simd::axpy_f32_avx2(alpha, v, o) },
+        _ => o.iter_mut().zip(v).for_each(|(a, b)| *a += alpha * b),
+    }
+}
+
+/// `s[i] = exp(s[i] - max)` in place, returns their sum (the softmax numerators of one block of keys).
+pub fn exp_sub_sum_with(isa: Isa, s: &mut [f32], max: f32) -> f32 {
+    match isa.kind() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY (all arms): see `quantize_row_q8_0_with`.
+        IsaKind::Sse41 => unsafe { crate::simd::exp_sub_sum_sse41(s, max) },
+        #[cfg(target_arch = "x86_64")]
+        IsaKind::Avx2 | IsaKind::Avx512Vnni => unsafe { crate::simd::exp_sub_sum_avx2(s, max) },
+        _ => {
+            s.iter_mut().for_each(|v| *v = libm::expf(*v - max));
+            s.iter().sum()
+        }
+    }
+}
+
+/// `out[j] = q . keys[j * stride ..][..q.len()]` for every `j < out.len()` (the scores of a block of keys; `keys` is strided because a head
+/// is a slice of a K row).
+pub fn dots_f32_with(isa: Isa, q: &[f32], keys: &[f32], stride: usize, out: &mut [f32]) -> Result<(), &'static str> {
+    let need = out.len().saturating_sub(1) * stride + q.len();
+    if out.is_empty() {
+        return Ok(());
+    }
+    if q.is_empty() || keys.len() < need {
+        return Err("dots_f32: q must not be empty and keys must hold (n - 1) * stride + q.len() values");
+    }
+    match isa.kind() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: see `quantize_row_q8_0_with`; lengths checked above, `q.len() % 8 == 0` by the guard.
+        IsaKind::Avx2 | IsaKind::Avx512Vnni if q.len() % 8 == 0 => Ok(unsafe { crate::simd::dots_f32_avx2(q, keys, stride, out) }),
+        _ => {
+            out.iter_mut().enumerate().for_each(|(j, o)| *o = dot_f32_with(isa, q, &keys[j * stride..j * stride + q.len()]));
+            Ok(())
+        }
+    }
+}
+
+/// `acc += sum_j p[j] * vals[j * stride ..][..acc.len()]` (the weighted sum of a block of values).
+pub fn weighted_sum_f32_with(isa: Isa, p: &[f32], vals: &[f32], stride: usize, acc: &mut [f32]) -> Result<(), &'static str> {
+    if p.is_empty() {
+        return Ok(());
+    }
+    if acc.is_empty() || vals.len() < (p.len() - 1) * stride + acc.len() {
+        return Err("weighted_sum_f32: acc must not be empty and vals must hold (n - 1) * stride + acc.len() values");
+    }
+    match isa.kind() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: see `quantize_row_q8_0_with`; lengths checked above, `acc.len() % 64 == 0` by the guard.
+        IsaKind::Avx2 | IsaKind::Avx512Vnni if acc.len() % 64 == 0 => Ok(unsafe { crate::simd::weighted_sum_f32_avx2(p, vals, stride, acc) }),
+        _ => {
+            p.iter().enumerate().for_each(|(j, pj)| axpy_f32_with(isa, *pj, &vals[j * stride..j * stride + acc.len()], acc));
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]

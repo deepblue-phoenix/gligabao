@@ -7,3 +7,11 @@ description = "Qwen3-Embedding-0.6B Q8_0 inference engine (no training). no_std,
 [dependencies]
 # expf, sqrtf, sinf, cosf, powf: `core` has none of them.
 libm = "0.2"
+
+[features]
+# `detect`: runtime CPU feature detection (`is_x86_feature_detected!`, needs `std`). Without it only the features the crate is compiled with
+# (`-C target-cpu=...`) count, so a pure `no_std` build stays free of `std`.
+detect = []
+
+[dev-dependencies]
+proptest = "1.12.0"

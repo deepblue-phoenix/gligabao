@@ -1,12 +1,25 @@
-//! The Qwen3 forward pass (phase 4), scalar, `no_std`, no allocation: every buffer is carved from caller-given slices (`Workspace`).
+//! The Qwen3 forward pass (phases 4 and 5), `no_std`, no allocation: every buffer is carved from caller-given slices (`Workspace`).
 //!
 //! Layer: `h += O(attn(RoPE(QKNorm(Q, K)), V))` on `RMSNorm(h)`, then `h += Down(SwiGLU(Gate, Up))` on `RMSNorm(h)`.
 //! Projections are `W8A8` (`ActMode::Q8`: `quantize_row_q8_0` of the activations + `matmul_q8_0`) or `W8A32` (`ActMode::F32`: only the
-//! weights are 8-bit, `matmul_q8_0_f32`); norms, RoPE, softmax, attention and the
+//! weights are 8-bit, `matmul_q8_0_f32`, scalar); norms, RoPE, softmax, attention and the
 //! residual stream stay `f32`. GQA: 16 query heads share 8 KV heads (2x). Batch 1, no padding; the embedding is the hidden state of
 //! the last token (the appended `<|endoftext|>`), final-normed and L2-normalized, optionally cut to its first `dim` values (Matryoshka).
+//!
+//! Memory (phase 5): the sequence goes through each block in chunks of `CHUNK` (64) tokens, so the temporaries (normed input, Q, attention
+//! output, MLP intermediates, quantized activations) cost `CHUNK` rows, not `t` rows. Only the residual stream (`t * 1024`) and the K / V of the
+//! layer in progress (`2 * t * 1024`) grow with `t`: 12 KB per token. Attention is blockwise online-softmax (FlashAttention style): it never
+//! builds a score row longer than `KEY_BLOCK`, so a 16k-token input needs no `[16, t, t]` scores. The chunks are processed in order, so a
+//! chunk sees the K / V of all earlier chunks (causal), and every chunk's K / V depend only on the layer input of its own rows.
+//!
+//! The kernels run with the `Exec` of the workspace (`Workspace::with_exec`): instruction set level + thread pool. Default: scalar, one thread.
 
-use crate::kernels::{causal_softmax, dequantize_row_q8_0, matmul_q8_0, matmul_q8_0_f32, quantize_row_q8_0, rms_norm_default, rope_apply, rope_table};
+use crate::isa::{Exec, Shared};
+use crate::kernels::{
+    rms_norm_default,
+    dequantize_row_q8_0, dots_f32_with, exp_sub_sum_with, matmul_q8_0_f32, matmul_q8_0_with, quantize_row_q8_0_with, rms_norm_default_with, rope_apply,
+    rope_table, swiglu_with, weighted_sum_f32_with,
+};
 use crate::q8::BlockQ8_0;
 use crate::{HEAD_DIM, HIDDEN, INTERMEDIATE, KV_HEADS, LAYERS, Q8_BLOCK, Q_HEADS, VOCAB};
 
@@ -15,6 +28,10 @@ const KV_DIM: usize = KV_HEADS * HEAD_DIM;
 const GROUP: usize = Q_HEADS / KV_HEADS;
 /// Widest activation row that is quantized (the `down_proj` input).
 const MAX_ROW_BLOCKS: usize = INTERMEDIATE / Q8_BLOCK;
+/// Tokens per chunk of a block (rows of every temporary buffer).
+pub const CHUNK: usize = 64;
+/// Keys per step of the online softmax.
+const KEY_BLOCK: usize = 64;
 
 /// How the activations enter a projection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,17 +70,19 @@ pub struct Weights<'a> {
 pub struct Workspace<'a> {
     /// Residual stream `[t, 1024]`: input of the first layer, output of the last.
     pub hidden: &'a mut [f32],
-    normed: &'a mut [f32],
-    q: &'a mut [f32],
+    /// K and V of the layer in progress, `[t, 1024]` each (8 KV heads x 128).
     k: &'a mut [f32],
     v: &'a mut [f32],
+    // one chunk (`min(t, CHUNK)` rows)
+    normed: &'a mut [f32],
+    q: &'a mut [f32],
     attn: &'a mut [f32],
     proj: &'a mut [f32],
     gate: &'a mut [f32],
     up: &'a mut [f32],
-    scores: &'a mut [f32],
     act: &'a mut [BlockQ8_0],
     mode: ActMode,
+    exec: Exec<'a>,
 }
 
 fn take<'a, T>(buf: &mut &'a mut [T], n: usize) -> Result<&'a mut [T], &'static str> {
@@ -75,34 +94,49 @@ fn take<'a, T>(buf: &mut &'a mut [T], n: usize) -> Result<&'a mut [T], &'static 
     Ok(head)
 }
 
+/// Rows of the chunk buffers for `t` tokens.
+const fn chunk_rows(t: usize) -> usize {
+    if t < CHUNK {
+        t
+    } else {
+        CHUNK
+    }
+}
+
 impl<'a> Workspace<'a> {
     /// Number of `f32` values the workspace needs for `t` tokens.
     pub const fn f32_len(t: usize) -> usize {
-        t * (HIDDEN * 3 + Q_DIM * 2 + KV_DIM * 2 + INTERMEDIATE * 2 + 1)
+        t * (HIDDEN + KV_DIM * 2) + chunk_rows(t) * (HIDDEN * 2 + Q_DIM * 2 + INTERMEDIATE * 2)
     }
 
     /// Number of blocks the workspace needs for `t` tokens.
     pub const fn block_len(t: usize) -> usize {
-        t * MAX_ROW_BLOCKS
+        chunk_rows(t) * MAX_ROW_BLOCKS
     }
 
-    /// Splits the two caller buffers into the work buffers of a `t`-token sequence (the buffers may be longer).
+    /// Splits the two caller buffers into the work buffers of a `t`-token sequence (the buffers may be longer). Scalar, single-threaded
+    /// until `with_exec` says otherwise.
     pub fn carve(t: usize, mode: ActMode, floats: &'a mut [f32], blocks: &'a mut [BlockQ8_0]) -> Result<Workspace<'a>, &'static str> {
-        let (mut f, mut b) = (floats, blocks);
+        let (mut f, mut b, c) = (floats, blocks, chunk_rows(t));
         Ok(Workspace {
             hidden: take(&mut f, t * HIDDEN)?,
-            normed: take(&mut f, t * HIDDEN)?,
-            q: take(&mut f, t * Q_DIM)?,
             k: take(&mut f, t * KV_DIM)?,
             v: take(&mut f, t * KV_DIM)?,
-            attn: take(&mut f, t * Q_DIM)?,
-            proj: take(&mut f, t * HIDDEN)?,
-            gate: take(&mut f, t * INTERMEDIATE)?,
-            up: take(&mut f, t * INTERMEDIATE)?,
-            scores: take(&mut f, t)?,
-            act: take(&mut b, t * MAX_ROW_BLOCKS)?,
+            normed: take(&mut f, c * HIDDEN)?,
+            q: take(&mut f, c * Q_DIM)?,
+            attn: take(&mut f, c * Q_DIM)?,
+            proj: take(&mut f, c * HIDDEN)?,
+            gate: take(&mut f, c * INTERMEDIATE)?,
+            up: take(&mut f, c * INTERMEDIATE)?,
+            act: take(&mut b, c * MAX_ROW_BLOCKS)?,
             mode,
+            exec: Exec::scalar(),
         })
+    }
+
+    /// The same workspace running its kernels with `exec` (instruction set level and threads).
+    pub fn with_exec(self, exec: Exec<'a>) -> Workspace<'a> {
+        Workspace { exec, ..self }
     }
 
     fn tokens(&self) -> usize {
@@ -126,92 +160,161 @@ pub fn embed_lookup(embed_tokens: &[BlockQ8_0], ids: &[u32], out: &mut [f32]) ->
 }
 
 /// Quantizes `x` into `act` once (`W8A8`) so several projections can share it; no-op in `W8A32`.
-fn prepare(mode: ActMode, x: &[f32], act: &mut [BlockQ8_0]) -> Result<(), &'static str> {
+fn prepare(exec: &Exec, mode: ActMode, x: &[f32], act: &mut [BlockQ8_0]) -> Result<(), &'static str> {
     match mode {
-        ActMode::Q8 => quantize_row_q8_0(x, &mut act[..x.len() / Q8_BLOCK]),
+        ActMode::Q8 => quantize_row_q8_0_with(exec.isa, x, &mut act[..x.len() / Q8_BLOCK]),
         ActMode::F32 => Ok(()),
     }
 }
 
 /// `out[t, n] = x[t, k] * w[n, k]^T` after `prepare(x)`.
-fn apply(mode: ActMode, x: &[f32], act: &[BlockQ8_0], w: &[BlockQ8_0], k: usize, out: &mut [f32]) -> Result<(), &'static str> {
+fn apply(exec: &Exec, mode: ActMode, x: &[f32], act: &[BlockQ8_0], w: &[BlockQ8_0], k: usize, out: &mut [f32]) -> Result<(), &'static str> {
     match mode {
-        ActMode::Q8 => matmul_q8_0(&act[..x.len() / Q8_BLOCK], w, k, out),
+        ActMode::Q8 => matmul_q8_0_with(exec, &act[..x.len() / Q8_BLOCK], w, k, out),
         ActMode::F32 => matmul_q8_0_f32(x, w, k, out),
     }
 }
 
 /// `out[row] = rms_norm(x[row], weight)` for every row of `n` values.
-fn norm_rows(x: &[f32], weight: &[f32], n: usize, out: &mut [f32]) -> Result<(), &'static str> {
-    x.chunks_exact(n).zip(out.chunks_exact_mut(n)).try_for_each(|(row, o)| rms_norm_default(row, weight, o))
+fn norm_rows(exec: &Exec, x: &[f32], weight: &[f32], n: usize, out: &mut [f32]) -> Result<(), &'static str> {
+    x.chunks_exact(n).zip(out.chunks_exact_mut(n)).try_for_each(|(row, o)| rms_norm_default_with(exec.isa, row, weight, o))
 }
 
-/// Per-head QK-Norm (`weight` of `head_dim`) in place on `x[t, heads * head_dim]`.
-fn qk_norm(x: &mut [f32], weight: &[f32]) -> Result<(), &'static str> {
-    x.chunks_exact_mut(HEAD_DIM).try_for_each(|head| {
+/// Per-head QK-Norm (`weight` of `head_dim`) of one token row, in place.
+fn qk_norm_row(exec: &Exec, row: &mut [f32], weight: &[f32]) -> Result<(), &'static str> {
+    row.chunks_exact_mut(HEAD_DIM).try_for_each(|head| {
         let mut tmp = [0.0f32; HEAD_DIM];
-        rms_norm_default(head, weight, &mut tmp)?;
+        rms_norm_default_with(exec.isa, head, weight, &mut tmp)?;
         head.copy_from_slice(&tmp);
         Ok(())
     })
 }
 
-/// RoPE of position `pos` on every head of one token row.
-fn rope_row(row: &mut [f32], pos: usize) -> Result<(), &'static str> {
-    let (mut cos, mut sin) = ([0.0f32; HEAD_DIM / 2], [0.0f32; HEAD_DIM / 2]);
-    rope_table(pos, &mut cos, &mut sin)?;
-    row.chunks_exact_mut(HEAD_DIM).try_for_each(|head| rope_apply(head, &cos, &sin))
+/// QK-Norm and RoPE of the rows of one chunk (`q`: `[n, 2048]`, `k`: `[n, 1024]`, the first row has position `start`), one task per row.
+fn qk_norm_rope(exec: &Exec, lw: &LayerWeights, q: &mut [f32], k: &mut [f32], start: usize) {
+    let (qs, ks) = (Shared::new(q), Shared::new(k));
+    exec.par.run(q.len() / Q_DIM, &|r| {
+        // SAFETY: task `r` is the only one touching row `r` of `q` and `k`.
+        let (qr, kr) = unsafe { (qs.slice(r * Q_DIM, Q_DIM), ks.slice(r * KV_DIM, KV_DIM)) };
+        let (mut cos, mut sin) = ([0.0f32; HEAD_DIM / 2], [0.0f32; HEAD_DIM / 2]);
+        qk_norm_row(exec, qr, lw.q_norm)
+            .and_then(|_| qk_norm_row(exec, kr, lw.k_norm))
+            .and_then(|_| rope_table(start + r, &mut cos, &mut sin))
+            .and_then(|_| qr.chunks_exact_mut(HEAD_DIM).chain(kr.chunks_exact_mut(HEAD_DIM)).try_for_each(|head| rope_apply(head, &cos, &sin)))
+            .expect("qk_norm_rope: fixed shapes");
+    });
 }
 
-/// Causal GQA attention: `out[i, h] = softmax(q[i, h] . k[j, h / 2] / sqrt(128), j <= i) . v[j, h / 2]`.
-fn attention(q: &[f32], k: &[f32], v: &[f32], scores: &mut [f32], out: &mut [f32]) -> Result<(), &'static str> {
+/// Query rows per attention task: the K / V block of 64 keys (2 x 32 KB) is loaded once and used by `ROW_TILE * 2` (row, head) pairs.
+const ROW_TILE: usize = 16;
+
+/// Attention of the query rows `rows` of a chunk (the chunk's first row has position `start`) for the 2 query heads of KV head `kvh`:
+/// online softmax over the keys `0..=pos` in blocks of `KEY_BLOCK` (per (row, head): running max `m`, running sum `l`, running weighted
+/// value sum `acc`, rescaled when the max grows). The loop over key blocks is outermost, so all (row, head) pairs of the tile reuse the same
+/// K / V block from cache; `out` rows get `acc / l`.
+fn attention_tile(isa: crate::isa::Isa, q: &[f32], k: &[f32], v: &[f32], start: usize, rows: core::ops::Range<usize>, kvh: usize, out: &Shared<f32>) {
     let scale = 1.0 / libm::sqrtf(HEAD_DIM as f32);
-    let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
-    let t = q.len() / Q_DIM;
-    (0..t).try_for_each(|i| {
-        (0..Q_HEADS).try_for_each(|h| {
-            let (kvh, qh) = (h / GROUP, &q[i * Q_DIM + h * HEAD_DIM..i * Q_DIM + (h + 1) * HEAD_DIM]);
-            let row = &mut scores[..=i];
-            row.iter_mut().enumerate().for_each(|(j, s)| *s = dot(qh, &k[j * KV_DIM + kvh * HEAD_DIM..j * KV_DIM + (kvh + 1) * HEAD_DIM]) * scale);
-            causal_softmax(row, i)?;
-            let o = &mut out[i * Q_DIM + h * HEAD_DIM..i * Q_DIM + (h + 1) * HEAD_DIM];
-            o.iter_mut().enumerate().for_each(|(d, od)| {
-                *od = row.iter().enumerate().map(|(j, p)| p * v[j * KV_DIM + kvh * HEAD_DIM + d]).sum();
-            });
-            Ok(())
-        })
+    let pairs = rows.len() * GROUP;
+    let (mut m, mut l, mut acc) = ([f32::NEG_INFINITY; ROW_TILE * GROUP], [0.0f32; ROW_TILE * GROUP], [[0.0f32; HEAD_DIM]; ROW_TILE * GROUP]);
+    let last_pos = start + rows.end - 1;
+    (0..=last_pos).step_by(KEY_BLOCK).for_each(|j0| {
+        let (kb, vb) = (&k[j0 * KV_DIM + kvh * HEAD_DIM..], &v[j0 * KV_DIM + kvh * HEAD_DIM..]);
+        (0..pairs).for_each(|s| {
+            let (r, g) = (rows.start + s / GROUP, s % GROUP);
+            let pos = start + r;
+            if j0 > pos {
+                return; // the whole block is in the future of this row
+            }
+            let nb = (j0 + KEY_BLOCK).min(pos + 1) - j0;
+            let qh = &q[r * Q_DIM + (kvh * GROUP + g) * HEAD_DIM..][..HEAD_DIM];
+            let mut sc = [0.0f32; KEY_BLOCK];
+            dots_f32_with(isa, qh, kb, KV_DIM, &mut sc[..nb]).expect("attention: checked shapes");
+            sc[..nb].iter_mut().for_each(|x| *x *= scale);
+            let new_m = sc[..nb].iter().fold(m[s], |a, b| a.max(*b));
+            let corr = if m[s] == f32::NEG_INFINITY { 0.0 } else { libm::expf(m[s] - new_m) };
+            acc[s].iter_mut().for_each(|a| *a *= corr);
+            let sum = exp_sub_sum_with(isa, &mut sc[..nb], new_m);
+            weighted_sum_f32_with(isa, &sc[..nb], vb, KV_DIM, &mut acc[s]).expect("attention: checked shapes");
+            m[s] = new_m;
+            l[s] = l[s] * corr + sum;
+        });
+    });
+    (0..pairs).for_each(|s| {
+        let (r, g) = (rows.start + s / GROUP, s % GROUP);
+        // SAFETY: the (row, head) output slices of different tasks are disjoint: tasks differ in the row tile or in the KV head.
+        let o = unsafe { out.slice(r * Q_DIM + (kvh * GROUP + g) * HEAD_DIM, HEAD_DIM) };
+        o.iter_mut().zip(acc[s].iter()).for_each(|(o, a)| *o = a / l[s]);
+    });
+}
+
+/// Causal GQA attention of the `q.len() / 2048` query rows of a chunk (the first has position `start`) against the keys / values of rows
+/// `0..start + rows` (`k`, `v` hold at least those rows): `out[i, h] = softmax(q[i, h] . k[j, h / 2] / sqrt(128), j <= i) . v[j, h / 2]`.
+/// One task per (tile of `ROW_TILE` rows, KV head).
+fn attention(exec: &Exec, q: &[f32], k: &[f32], v: &[f32], start: usize, out: &mut [f32]) -> Result<(), &'static str> {
+    let rows = q.len() / Q_DIM;
+    if out.len() != q.len() || k.len() < (start + rows) * KV_DIM || v.len() < (start + rows) * KV_DIM {
+        return Err("attention: out must have the size of q, k and v must hold rows 0..start + rows");
+    }
+    let shared = Shared::new(out);
+    exec.par.run(rows.div_ceil(ROW_TILE) * KV_HEADS, &|task| {
+        let (tile, kvh) = (task / KV_HEADS, task % KV_HEADS);
+        attention_tile(exec.isa, q, k, v, start, tile * ROW_TILE..((tile + 1) * ROW_TILE).min(rows), kvh, &shared);
+    });
+    Ok(())
+}
+
+/// First half of a layer: `hidden += O_proj(attention(RMSNorm(hidden)))`, in place; chunk by chunk, K / V of the whole sequence are left in the workspace.
+pub fn attention_block(lw: &LayerWeights, ws: &mut Workspace) -> Result<(), &'static str> {
+    let (t, exec, mode) = (ws.tokens(), ws.exec, ws.mode);
+    (0..t).step_by(CHUNK).try_for_each(|start| {
+        let end = (start + CHUNK).min(t);
+        let n = end - start;
+        let hid = &mut ws.hidden[start * HIDDEN..end * HIDDEN];
+        let normed = &mut ws.normed[..n * HIDDEN];
+        let (q, attn, proj) = (&mut ws.q[..n * Q_DIM], &mut ws.attn[..n * Q_DIM], &mut ws.proj[..n * HIDDEN]);
+        norm_rows(&exec, hid, lw.input_norm, HIDDEN, normed)?;
+        prepare(&exec, mode, normed, ws.act)?;
+        apply(&exec, mode, normed, ws.act, lw.q_proj, HIDDEN, q)?;
+        apply(&exec, mode, normed, ws.act, lw.k_proj, HIDDEN, &mut ws.k[start * KV_DIM..end * KV_DIM])?;
+        apply(&exec, mode, normed, ws.act, lw.v_proj, HIDDEN, &mut ws.v[start * KV_DIM..end * KV_DIM])?;
+        qk_norm_rope(&exec, lw, q, &mut ws.k[start * KV_DIM..end * KV_DIM], start);
+        attention(&exec, q, &ws.k[..end * KV_DIM], &ws.v[..end * KV_DIM], start, attn)?;
+        prepare(&exec, mode, attn, ws.act)?;
+        apply(&exec, mode, attn, ws.act, lw.o_proj, Q_DIM, proj)?;
+        hid.iter_mut().zip(proj.iter()).for_each(|(h, p)| *h += p);
+        Ok(())
     })
 }
 
-/// First half of a layer: `hidden += O_proj(attention(RMSNorm(hidden)))`, in place.
-pub fn attention_block(lw: &LayerWeights, ws: &mut Workspace) -> Result<(), &'static str> {
-    norm_rows(ws.hidden, lw.input_norm, HIDDEN, ws.normed)?;
-    prepare(ws.mode, ws.normed, ws.act)?;
-    apply(ws.mode, ws.normed, ws.act, lw.q_proj, HIDDEN, ws.q)?;
-    apply(ws.mode, ws.normed, ws.act, lw.k_proj, HIDDEN, ws.k)?;
-    apply(ws.mode, ws.normed, ws.act, lw.v_proj, HIDDEN, ws.v)?;
-    qk_norm(ws.q, lw.q_norm)?;
-    qk_norm(ws.k, lw.k_norm)?;
-    ws.q.chunks_exact_mut(Q_DIM).enumerate().try_for_each(|(pos, row)| rope_row(row, pos))?;
-    ws.k.chunks_exact_mut(KV_DIM).enumerate().try_for_each(|(pos, row)| rope_row(row, pos))?;
-    attention(ws.q, ws.k, ws.v, ws.scores, ws.attn)?;
-    prepare(ws.mode, ws.attn, ws.act)?;
-    apply(ws.mode, ws.attn, ws.act, lw.o_proj, Q_DIM, ws.proj)?;
-    ws.hidden.iter_mut().zip(ws.proj.iter()).for_each(|(h, p)| *h += p);
-    Ok(())
+/// Second half of a layer: `hidden += Down(SwiGLU(Gate(x), Up(x)))` with `x = RMSNorm(hidden)`, in place, chunk by chunk.
+pub fn mlp_block(lw: &LayerWeights, ws: &mut Workspace) -> Result<(), &'static str> {
+    let (t, exec, mode) = (ws.tokens(), ws.exec, ws.mode);
+    (0..t).step_by(CHUNK).try_for_each(|start| {
+        let end = (start + CHUNK).min(t);
+        let n = end - start;
+        let hid = &mut ws.hidden[start * HIDDEN..end * HIDDEN];
+        let normed = &mut ws.normed[..n * HIDDEN];
+        let (gate, up, proj) = (&mut ws.gate[..n * INTERMEDIATE], &mut ws.up[..n * INTERMEDIATE], &mut ws.proj[..n * HIDDEN]);
+        norm_rows(&exec, hid, lw.post_attn_norm, HIDDEN, normed)?;
+        prepare(&exec, mode, normed, ws.act)?;
+        apply(&exec, mode, normed, ws.act, lw.gate_proj, HIDDEN, gate)?;
+        apply(&exec, mode, normed, ws.act, lw.up_proj, HIDDEN, up)?;
+        swiglu_in_place(&exec, gate, up)?;
+        prepare(&exec, mode, gate, ws.act)?;
+        apply(&exec, mode, gate, ws.act, lw.down_proj, INTERMEDIATE, proj)?;
+        hid.iter_mut().zip(proj.iter()).for_each(|(h, p)| *h += p);
+        Ok(())
+    })
 }
 
-/// Second half of a layer: `hidden += Down(SwiGLU(Gate(x), Up(x)))` with `x = RMSNorm(hidden)`, in place.
-pub fn mlp_block(lw: &LayerWeights, ws: &mut Workspace) -> Result<(), &'static str> {
-    norm_rows(ws.hidden, lw.post_attn_norm, HIDDEN, ws.normed)?;
-    prepare(ws.mode, ws.normed, ws.act)?;
-    apply(ws.mode, ws.normed, ws.act, lw.gate_proj, HIDDEN, ws.gate)?;
-    apply(ws.mode, ws.normed, ws.act, lw.up_proj, HIDDEN, ws.up)?;
-    ws.gate.iter_mut().zip(ws.up.iter()).for_each(|(g, u)| *g = crate::kernels::silu(*g) * u);
-    prepare(ws.mode, ws.gate, ws.act)?;
-    apply(ws.mode, ws.gate, ws.act, lw.down_proj, INTERMEDIATE, ws.proj)?;
-    ws.hidden.iter_mut().zip(ws.proj.iter()).for_each(|(h, p)| *h += p);
-    Ok(())
+/// `gate = silu(gate) * up` in place (through a small stack tile, the SIMD kernel wants separate input and output).
+fn swiglu_in_place(exec: &Exec, gate: &mut [f32], up: &[f32]) -> Result<(), &'static str> {
+    let mut tmp = [0.0f32; 1024];
+    gate.chunks_mut(tmp.len()).zip(up.chunks(tmp.len())).try_for_each(|(g, u)| {
+        swiglu_with(exec.isa, g, u, &mut tmp[..g.len()])?;
+        g.copy_from_slice(&tmp[..g.len()]);
+        Ok(())
+    })
 }
 
 /// One full layer, in place on `ws.hidden`.
@@ -301,12 +404,12 @@ mod tests {
     #[test]
     fn attention_one_token_returns_v_and_is_causal() {
         // t = 2: token 0 sees only itself, so its output is v[0] of the matching kv head
-        let (t, mut scores) = (2, [0.0f32; 2]);
+        let t = 2;
         let q: Vec<f32> = (0..t * Q_DIM).map(|i| (i % 7) as f32 * 0.1).collect();
         let k: Vec<f32> = (0..t * KV_DIM).map(|i| (i % 5) as f32 * 0.1).collect();
         let v: Vec<f32> = (0..t * KV_DIM).map(|i| (i % 11) as f32).collect();
         let mut out = vec![0.0f32; t * Q_DIM];
-        attention(&q, &k, &v, &mut scores, &mut out).unwrap();
+        attention(&Exec::scalar(), &q, &k, &v, 0, &mut out).unwrap();
         (0..Q_HEADS).for_each(|h| (0..HEAD_DIM).for_each(|d| assert_eq!(out[h * HEAD_DIM + d], v[(h / GROUP) * HEAD_DIM + d])));
         // token 1 is a convex mix of v[0] and v[1]
         let (lo, hi) = (v[0].min(v[KV_DIM]), v[0].max(v[KV_DIM]));
@@ -320,5 +423,38 @@ mod tests {
         embed_lookup(&table, &[5], &mut out).unwrap();
         assert!(out.iter().all(|v| *v == 0.0));
         assert!(embed_lookup(&table, &[VOCAB as u32], &mut out).is_err());
+    }
+
+    /// Naive reference: full score row + `causal_softmax`, the way phase 4 did it.
+    fn attention_naive(q: &[f32], k: &[f32], v: &[f32], out: &mut [f32]) {
+        let t = q.len() / Q_DIM;
+        let scale = 1.0 / libm::sqrtf(HEAD_DIM as f32);
+        (0..t).for_each(|i| {
+            (0..Q_HEADS).for_each(|h| {
+                let (kvh, qh) = (h / GROUP, &q[i * Q_DIM + h * HEAD_DIM..i * Q_DIM + (h + 1) * HEAD_DIM]);
+                let mut row: Vec<f32> = (0..t).map(|j| qh.iter().zip(&k[j * KV_DIM + kvh * HEAD_DIM..]).map(|(a, b)| a * b).sum::<f32>() * scale).collect();
+                crate::kernels::causal_softmax(&mut row, i).unwrap();
+                (0..HEAD_DIM).for_each(|d| out[i * Q_DIM + h * HEAD_DIM + d] = (0..t).map(|j| row[j] * v[j * KV_DIM + kvh * HEAD_DIM + d]).sum());
+            })
+        });
+    }
+
+    #[test]
+    fn online_softmax_matches_naive_for_every_level_and_chunk_offset() {
+        // 150 tokens: more than 2 key blocks; the query rows are also given as a later chunk (start = 100)
+        let t = 150;
+        let gen = |n: usize, salt: usize| -> Vec<f32> { (0..n).map(|i| (((i * 2654435761 + salt) >> 7) % 2001) as f32 / 500.0 - 2.0).collect() };
+        let (q, k, v) = (gen(t * Q_DIM, 1), gen(t * KV_DIM, 2), gen(t * KV_DIM, 3));
+        let mut want = vec![0.0f32; t * Q_DIM];
+        attention_naive(&q, &k, &v, &mut want);
+        crate::isa::Isa::all_supported().for_each(|isa| {
+            let exec = Exec::new(isa, &crate::isa::Serial);
+            let mut whole = vec![0.0f32; t * Q_DIM];
+            attention(&exec, &q, &k, &v, 0, &mut whole).unwrap();
+            assert!(whole.iter().zip(&want).all(|(a, b)| (a - b).abs() < 2e-5), "{isa:?} whole");
+            let mut tail = vec![0.0f32; 50 * Q_DIM];
+            attention(&exec, &q[100 * Q_DIM..], &k, &v, 100, &mut tail).unwrap();
+            assert!(tail.iter().zip(&want[100 * Q_DIM..]).all(|(a, b)| (a - b).abs() < 2e-5), "{isa:?} chunk at 100");
+        });
     }
 }

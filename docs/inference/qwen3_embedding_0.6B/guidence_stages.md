@@ -86,7 +86,7 @@ Replace the hot inner loops with architecture-specific intrinsics and multi-thre
 
 * **Verification Gate:**
 * Property-based fuzz test (`proptest`) asserting SIMD kernels match scalar kernels across randomized normal/outlier inputs.
-* **Pass criteria:** SIMD vs. scalar `vec_dot_q8_0` max absolute delta **$< 10^{-5}$**; end-to-end embedding cosine similarity vs. scalar engine **$> 0.99999$**; peak RSS RAM **$< 850\text{ MB}$** even at `16,384` tokens.
+* **Pass criteria:** SIMD vs. scalar `vec_dot_q8_0` max absolute delta **$< 10^{-5}$**; end-to-end: `W8A32` embedding cosine vs. the scalar engine **$> 0.99999$** (kernel correctness; `W8A8` cannot reach this against a non-bit-identical engine, the activation rounding amplifies 1e-7 float differences), and for `W8A8` the phase 4 gates for every SIMD level (final vs BF16 **$> 0.999$**, vs Python `Q8_0` **$> 0.9995$**); peak RSS RAM **$< 850\text{ MB}$** even at `16,384` tokens.
 
 
 

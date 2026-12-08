@@ -5,12 +5,17 @@
 //! Project instructions and phases: `docs/inference/qwen3_embedding_0.6B/instruction.md`. Progress: `progress.md` next to it.
 
 #![no_std]
-#[cfg(test)]
+#[cfg(any(test, feature = "detect"))]
 extern crate std;
 
+pub mod isa;
 pub mod kernels;
 pub mod model;
 pub mod q8;
+#[cfg(target_arch = "x86_64")]
+pub mod simd;
+#[cfg(all(test, target_arch = "x86_64"))]
+mod simd_props;
 pub mod tokenizer;
 pub mod unicode_tables;
 

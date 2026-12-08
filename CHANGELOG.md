@@ -5,6 +5,16 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.277.0] - 2026-12-09
+
+### Added
+
+- sargo `qwen3-emb`: phase 5 of the Qwen3-Embedding-0.6B engine (in progress), x86-64 SIMD and parallelism. `qwen3-emb-core` has runtime CPU dispatch (SSE4.1, AVX2+FMA, AVX-512 VNNI; scalar fallback), SIMD `Q8_0` dot product / quantizer / RMSNorm / SwiGLU, an online-softmax attention and chunked layers (memory grows 12 KB per token, no `[t, t]` scores), and a `Parallel` trait implemented with `rayon` in `qwen3-emb`. Gate: `./run_qwen3_container.sh gate 5` (the end-to-end "cosine vs scalar > 0.99999" is not reachable for `W8A8`, see `progress.md`).
+
+### Changed
+
+- `Workspace::f32_len` / `block_len` are smaller for long inputs; `Workspace::with_exec` selects instruction set and threads (default scalar).
+
 ## [0.276.0] - 2026-12-09
 
 ### Added
