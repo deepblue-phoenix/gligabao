@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+
+# Rust toolchain for building and testing the qwen3-emb crates (rust/sargo/qwen3-emb-core, rust/sargo/qwen3-emb).
+# Build and run from the repo root through ./run_qwen3_container.sh (do not run it by hand).
+# The repo is mounted at /src at run time; cargo writes its output to the volume at /cargo-target and keeps its registry in /cargo-home (volumes), not in the host tree.
+ARG RUST_VERSION=1.99.1
+FROM rust:${RUST_VERSION}-bookworm
+
+RUN rustup component add rustfmt clippy
+
+# The container runs as the host user (see run_qwen3_container.sh), so the volume dirs must be writable by anyone.
+RUN mkdir -p /cargo-target /cargo-home /home/qwen3 && chmod 777 /cargo-target /cargo-home /home/qwen3
+
+ENV CARGO_TARGET_DIR=/cargo-target CARGO_HOME=/cargo-home HOME=/home/qwen3 CARGO_TERM_COLOR=always
+WORKDIR /src/rust/sargo

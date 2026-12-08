@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1
+
+# Python toolchain of the Qwen3-Embedding-0.6B reference oracle and the Q8_0 quantizer (rust/sargo/qwen3-emb/tools/).
+# CPU only. Build and run from the repo root through ./run_qwen3_container.sh (do not run it by hand).
+# The image has no model and no artifacts: the Hugging Face cache is a volume at /hf-cache, the repo is mounted at /src.
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HOME=/hf-cache
+
+COPY rust/sargo/qwen3-emb/tools/requirements.txt /opt/qwen3/requirements.txt
+RUN pip install --no-cache-dir -r /opt/qwen3/requirements.txt
+
+# The container runs as the host user (see run_qwen3_container.sh), so the volume dir and HOME must be writable by anyone.
+RUN mkdir -p /hf-cache /home/qwen3 && chmod 777 /hf-cache /home/qwen3
+ENV HOME=/home/qwen3
+
+WORKDIR /src

@@ -14,14 +14,38 @@ Status: `done`
 
 ## Phase 1: Reference Oracle & Binary Quantizer
 
-Status: `not started`
+Status: `done`
 
-- [ ] Python reference script (4 canonical inputs)
-- [ ] `oracle.bin` golden dump
-- [ ] Offline `Q8_0` converter -> `qwen3-emb-0.6b-q8.bin`
-- [ ] Gate: Python `Q8_0` dequantize-and-forward check, final cosine >= 0.9995 on all 4 cases
+- [x] Python reference script (4 canonical inputs): `rust/sargo/qwen3-emb/tools/oracle.py`
+- [x] `oracle.bin` golden dump (45 MB, format in [format.md](format.md))
+- [x] Offline `Q8_0` converter -> `qwen3-emb-0.6b-q8.bin` (Rust, `qwen3-emb quantize`; 310 tensors, 633.2 MB payload)
+- [x] Gate: Python `Q8_0` dequantize-and-forward check, final cosine >= 0.9995 on all 4 cases
+- [x] Toolchain in containers (requirement of [instruction.md](instruction.md)): `rust/sargo/docker/Dockerfile.qwen3-rust`, `Dockerfile.qwen3-oracle`, wrapper `run_qwen3_container.sh`
 
 Results / notes:
+
+Gate numbers (cosine of the final L2-normalized embedding, float32 forward with the dequantized `Q8_0` weights, against the BF16 oracle), pass criterion >= 0.9995:
+
+| case | tokens | cosine |
+| --- | --- | --- |
+| query_with_instruct | 27 | 0.999592 |
+| document | 41 | 0.999553 |
+| multilingual | 71 | 0.999545 |
+| code_2048 | 2048 | 0.999587 |
+
+Gate passed, all four cases. Rerun: `./run_qwen3_container.sh phase1` (fetch, oracle, quantize, gate), or only `./run_qwen3_container.sh gate 1` when the artifacts exist. Result file: `artifacts/phase1_gate.json`. Unit tests: `./run_qwen3_container.sh test`.
+
+Decisions:
+
+- The quantizer is Rust (`qwen3-emb/src/q8file.rs`, `safetensors.rs`); the `Q8_0` block, f16 conversion and `quantize_block` are in the `no_std` core (`qwen3-emb-core/src/q8.rs`, tested: all f16 patterns round-trip, known values, rounding). The gate reads the file with an independent Python implementation (numpy), so it also checks the Rust writer.
+- `embed_tokens` is `Q8_0` too (see `guidence_8bit.md`). The oracle is the BF16 model (the reference the criteria name); the gate forward runs in float32 with dequantized weights.
+- Container as host user (`--user`), artifacts in `rust/sargo/qwen3-emb/artifacts/` (gitignored), the model pinned to commit `97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3`.
+- `transformers` is pinned to 4.57.3: 4.57.2 crashes when loading a tokenizer from a local directory.
+
+Open problems:
+
+- The margin over 0.9995 is thin (about 5e-5). Part of the gap is the BF16 vs float32 difference of the reference itself, not only `Q8_0`; the phase 4 gate adds the comparison against this Python `Q8_0` result (> 0.9999).
+- The oracle has only the 4 canonical inputs. The phase 2 gate needs token ids for more strings (English, Serbian/Cyrillic, Greek, CJK, emoji, whitespace/code): extend `oracle.py` with token-only cases in phase 2.
 
 ## Phase 2: Byte-Level BPE Tokenizer
 

@@ -1,0 +1,7 @@
+# Pinned Python stack of the oracle and the Q8_0 quantizer (phase 1). Used by docker/Dockerfile.qwen3-oracle.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.8.0+cpu
+transformers==4.57.3
+huggingface_hub==0.36.2
+safetensors==0.6.2
+numpy==2.2.6

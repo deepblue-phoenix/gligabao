@@ -321,6 +321,7 @@ name = "qwen3-emb"
 version = "0.1.0"
 dependencies = [
  "qwen3-emb-core",
+ "serde_json",
 ]
 
 [[package]]

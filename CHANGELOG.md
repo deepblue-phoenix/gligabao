@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.273.0] - 2026-12-08
+
+### Added
+
+- sargo `qwen3-emb`: phase 1 of the Qwen3-Embedding-0.6B engine. The `Q8_0` block and `f16` conversions in `qwen3-emb-core`; an offline quantizer (`qwen3-emb quantize <model.safetensors> <out.bin>`) that writes the 64-byte aligned `qwen3-emb-0.6b-q8.bin` (format in `docs/inference/qwen3_embedding_0.6B/format.md`); a Python reference oracle (`oracle.bin`) and the phase 1 gate (final cosine >= 0.9995 against the BF16 model on 4 inputs: passed, 0.99954 to 0.99959) in `rust/sargo/qwen3-emb/tools/`.
+- Dedicated Docker images for that work (`rust/sargo/docker/Dockerfile.qwen3-rust`, `Dockerfile.qwen3-oracle`) and the wrapper `run_qwen3_container.sh` (`build`, `test`, `fetch`, `oracle`, `quantize`, `gate <phase>`, `phase1`, `shell`).
+
 ## [0.272.0] - 2026-12-08
 
 ### Added

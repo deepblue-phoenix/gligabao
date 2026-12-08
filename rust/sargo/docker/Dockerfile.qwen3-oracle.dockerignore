@@ -1,0 +1,3 @@
+# Only the requirements file is sent to the builder (the repo is mounted at run time).
+*
+!rust/sargo/qwen3-emb/tools/requirements.txt

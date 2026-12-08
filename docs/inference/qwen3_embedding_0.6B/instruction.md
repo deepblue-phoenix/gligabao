@@ -32,6 +32,12 @@ The Python parts (oracle script, Python `Q8_0` check) go in `rust/sargo/qwen3-em
 - Only the scope of the current phase: do not run ahead. Things knowingly left out go to `leftover_tasks/` (see `AGENTS.md`).
 - Versioning: follow `AGENTS.md` (`VERSION` + `CHANGELOG.md`) for every commit.
 - Docs: when a phase lands, document the user-visible result in `docs/` and mention the crates in `rust/sargo/README.md`.
+- Toolchain in containers: the whole build and test toolchain for the `qwen3-emb*` crates and the phase gates lives in a Docker image that can be built locally, so a developer does not need Rust, Python or the ML stack installed on the host. Requirements:
+  - Dedicated Dockerfiles for this work, not the gligabao `Dockerfile` or `Dockerfile.builder` (those build the server and release binaries). Put them in `rust/sargo/docker/`: `Dockerfile.qwen3-rust` holds Rust stable (with `cargo`, `rustfmt`, `clippy`) and a C toolchain, for building and testing the crates; `Dockerfile.qwen3-oracle` holds Python 3 with the pinned oracle stack (`torch` CPU, `transformers==4.57.3`, `huggingface_hub<1.0`, `safetensors`, `numpy`, installed from a `requirements` file in `rust/sargo/qwen3-emb/tools/`) for the oracle and the quantizer. The versions are pinned, not floating.
+  - Build and run from the repo root with one wrapper script (e.g. `run_qwen3_container.sh`, with `build`, `test` and `gate <phase>` subcommands). It builds the image with `docker build`, then runs the command inside, with the repo mounted at `/src`.
+  - The image holds no model weights and no `oracle.bin`: the Hugging Face cache and the generated artifacts come from a mounted volume (e.g. `-v qwen3-hf-cache:/root/.cache/huggingface`, and the `artifacts/` dir of the repo), so they are not baked into the image and not committed.
+  - Every gate and test named in `progress.md` must be runnable through the container with the same command as on the host, so a result can be reproduced in the container.
+  - The image is a Linux image, built for the host architecture (x86_64 and arm64); Docker Desktop on macOS and Windows runs it too. Numbers written in `progress.md` come from the container unless marked as host-only.
 
 ## How to work (each session)
 

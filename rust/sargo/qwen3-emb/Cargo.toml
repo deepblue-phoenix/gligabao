@@ -6,3 +6,8 @@ description = "std side of the Qwen3-Embedding-0.6B Q8_0 engine: file loading (m
 
 [dependencies]
 qwen3-emb-core = { path = "../qwen3-emb-core" }
+serde_json = "1"
+
+[[bin]]
+name = "qwen3-emb"
+path = "src/main.rs"
