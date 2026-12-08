@@ -128,3 +128,7 @@ before sending. A unit test in `src/types.rs` checks that the schema's property 
 - HTTP server: implement `HttpServer` (`src/http_server.rs`), change one line in `src/main.rs`.
 - HTTP client: only `src/http_client.rs` calls out.
 - New provider: implement `Provider` in a new file in `src/providers/` (and register it in `providers/mod.rs`), add a field and a match arm in `src/router.rs`.
+
+## qwen3-emb: Qwen3-Embedding-0.6B inference (in progress)
+
+`qwen3-emb-core/` (`no_std`, no allocator) holds the `Q8_0` inference engine of Qwen3-Embedding-0.6B (inference only); `qwen3-emb/` is its `std` side (file loading, quantizer, CLI). Only the scaffolding exists so far; see `docs/inference/qwen3_embedding_0.6B/instruction.md` and `progress.md`.

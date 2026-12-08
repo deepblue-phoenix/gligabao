@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (while below 1.0
 
 Newest entry first; its version must equal the contents of `VERSION` (repo root) (checked by `go test`). See [AGENTS.md](AGENTS.md).
 
+## [0.272.0] - 2026-12-08
+
+### Added
+
+- sargo: scaffolding for a Qwen3-Embedding-0.6B inference engine (8-bit `Q8_0`, inference only): crates `qwen3-emb-core` (`no_std`, no allocator) and `qwen3-emb` (std, I/O only). No functionality yet; the plan, phases and progress are in `docs/inference/qwen3_embedding_0.6B/` (`instruction.md`, `progress.md`).
+
 ## [0.271.0] - 2026-12-07
 
 ### Added

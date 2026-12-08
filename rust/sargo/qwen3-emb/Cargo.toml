@@ -1,0 +1,8 @@
+[package]
+name = "qwen3-emb"
+version = "0.1.0"
+edition = "2021"
+description = "std side of the Qwen3-Embedding-0.6B Q8_0 engine: file loading (mmap), the offline quantizer, CLI. The maths is in qwen3-emb-core."
+
+[dependencies]
+qwen3-emb-core = { path = "../qwen3-emb-core" }

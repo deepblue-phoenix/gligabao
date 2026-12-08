@@ -9,7 +9,7 @@ edition = "2021"
 #   (the Rust standard library has no HTTP client and no TLS).
 # The HTTP *server* uses only the standard library (see src/http_server.rs).
 [workspace]
-members = ["graph-core", "gfs-core", "gfs"]
+members = ["graph-core", "gfs-core", "gfs", "qwen3-emb-core", "qwen3-emb"]
 
 [dependencies]
 # graph-core: the GCNII* / GraphGPS models, independent of each other, no_std and without an allocator (graph-core/src/lib.rs).

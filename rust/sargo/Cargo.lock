@@ -317,6 +317,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "qwen3-emb"
+version = "0.1.0"
+dependencies = [
+ "qwen3-emb-core",
+]
+
+[[package]]
+name = "qwen3-emb-core"
+version = "0.1.0"
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"

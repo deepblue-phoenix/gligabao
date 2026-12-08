@@ -1,0 +1,7 @@
+[package]
+name = "qwen3-emb-core"
+version = "0.1.0"
+edition = "2021"
+description = "Qwen3-Embedding-0.6B Q8_0 inference engine (no training). no_std, no allocator: all buffers are given by the caller."
+
+[dependencies]
