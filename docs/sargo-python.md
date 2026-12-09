@@ -57,6 +57,14 @@ The keyword arguments override the config. The models directory has the same lay
 
 The GIL is released while a model runs or a training starts, so threads call it in parallel (one training at a time per user).
 
+## Metrics (opt-in)
+
+`infer(..., metrics=True)` fills `Inference.metrics`; `embed(..., metrics=True)` returns `(embedding, metrics)`; `train`, `train_link` and `train_enrich` take `metrics=True` and fill `Job.metrics` (live in `train_status`). A `RunMetrics` has `model`, `counters` (calls, nodes, edges, estimated FLOPs, time), `grads` (statistics per tensor group) and `to_dict()`. Without the flag nothing is measured. See [graph_algo/metrics.md](graph_algo/metrics.md) and [graph_algo/metrics-training.md](graph_algo/metrics-training.md).
+
+## Qwen3Embedding
+
+`Qwen3Embedding(model, tokenizer, max_tokens=512)` loads the Qwen3-Embedding-0.6B model (`Q8_0` file made by `qwen3-emb quantize`, and the tokenizer files) in process. Its one method, `embed(text, dim=None)`, returns the L2-normalized float32 numpy embedding (1024 values, or a shorter `dim`). The engine is described in [inference/qwen3_embedding_0.6B/](inference/qwen3_embedding_0.6B/) (in progress).
+
 ## Debugging the input of the models
 
 Two functions return what the models compute before any weight is applied, as float32 numpy arrays:
